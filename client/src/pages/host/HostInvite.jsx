@@ -10,10 +10,10 @@ export default function HostInvite() {
   const toast = useToast();
   const [inv, setInv] = useState(null);
   useEffect(() => { api('/host/invite').then(setInv); }, []);
-  const msg = inv && `Join Milo Julo as a host and earn by talking! Use my invite code ${inv.code}: ${inv.link}`;
+  const msg = inv && `Join Julo Milo as a host and earn by talking! Use my invite code ${inv.code}: ${inv.link}`;
   const share = async () => {
     try {
-      if (navigator.share) await navigator.share({ title: 'Become a Milo Julo host', text: msg });
+      if (navigator.share) await navigator.share({ title: 'Become a Julo Milo host', text: msg });
       else { await navigator.clipboard.writeText(msg); toast('Invite copied', 'success'); }
     } catch { /* cancelled */ }
   };
@@ -24,7 +24,7 @@ export default function HostInvite() {
       <div className="page">
         <div className="offer-card tone-blue">
           <h3>Earn {inv.pct}% from your invites</h3>
-          <p>When a host joins with your code, you earn {inv.pct}% of everything they earn — paid by Milo Julo, not taken from them.</p>
+          <p>When a host joins with your code, you earn {inv.pct}% of everything they earn — paid by Julo Milo, not taken from them.</p>
         </div>
         <div className="card" style={{ padding: 16, textAlign: 'center' }}>
           <span className="faint">Your invite code</span>

@@ -50,7 +50,7 @@ export function buildApi(h) {
     if (h.limited(`${name}:${ip(c)}`, max, minutes * 60_000)) return c.json({ error: 'Too many attempts. Please wait a few minutes.' }, 429);
     return next();
   };
-  const APP_LABEL = { user: 'Milo Julo', host: 'Milo Julo Host', admin: 'Milo Julo Admin' };
+  const APP_LABEL = { user: 'Julo Milo', host: 'Julo Milo Host', admin: 'Julo Milo Admin' };
   const startSession = async (c, u) => {
     const app = appOf(c.req.raw);
     if (u.role === 'admin' && !h.isAdminEmail(u.email)) throw bad('Admin access for this account has been removed.', 403);
@@ -94,7 +94,7 @@ export function buildApi(h) {
 
   app.post('/auth/register', limit('auth', 20, 15), R(async (c) => {
     const f = parse(registerSchema, await body(c));
-    if (Number.isNaN(Date.parse(f.birthDate)) || age(f.birthDate) < 18) throw bad('You must be 18 or older to use Milo Julo');
+    if (Number.isNaN(Date.parse(f.birthDate)) || age(f.birthDate) < 18) throw bad('You must be 18 or older to use Julo Milo');
     if (db.prepare('SELECT 1 FROM users WHERE email = ?').get(f.email)) throw bad('An account with this email already exists');
     // The app decides the account type: the friends app makes members, the host app makes hosts,
     // and the admin app only accepts emails listed in ADMIN_EMAILS.
@@ -171,7 +171,7 @@ export function buildApi(h) {
     if (!b.birthDate || b.acceptTerms !== true || (needsName && !(b.name && b.name.length >= 2))) {
       return { needsProfile: true, needsName, name: g.name, email: g.email, phone: g.phone };
     }
-    if (Number.isNaN(Date.parse(b.birthDate)) || age(b.birthDate) < 18) throw bad('You must be 18 or older to use Milo Julo');
+    if (Number.isNaN(Date.parse(b.birthDate)) || age(b.birthDate) < 18) throw bad('You must be 18 or older to use Julo Milo');
     const name = (needsName ? b.name : ((g.name || '').trim().length >= 2 ? g.name.trim() : g.email.split('@')[0])).slice(0, 40);
     // phone-only accounts get an internal placeholder email (never shown or emailed)
     const email = g.email || `${g.phone.replace(/\D/g, '')}@phone.milojulo.app`;
@@ -207,7 +207,7 @@ export function buildApi(h) {
       const name = u.name.replace(/[<>&"]/g, '');
       await sendEmail(env, {
         to: u.email,
-        subject: 'Reset your Milo Julo password',
+        subject: 'Reset your Julo Milo password',
         text: `Hi ${u.name},\n\nUse this link to set a new password (valid for 1 hour):\n${link}\n\nIf you didn't ask for this, ignore this email.`,
         html: `<p>Hi ${name},</p><p><a href="${link}">Set a new password</a>. The link works for 1 hour.</p><p>If you didn't ask for this, ignore this email.</p>`,
       });
@@ -602,7 +602,7 @@ export function buildApi(h) {
     }
     const order = await createRazorpayOrder(env, { amountPaise: pack.price * 100, receipt: `u${u.id}_${Date.now()}`, notes: { userId: String(u.id), packId: pack.id } });
     db.prepare('INSERT INTO payments (user_id, pack_id, coins, amount_paise, order_id) VALUES (?,?,?,?,?)').run(u.id, pack.id, pack.coins, pack.price * 100, order.id);
-    return { mode: 'razorpay', keyId: env.RAZORPAY_KEY_ID, orderId: order.id, amount: order.amount, currency: 'INR', name: 'Milo Julo', description: `${pack.coins} coins`, prefill: { name: u.name, email: u.email } };
+    return { mode: 'razorpay', keyId: env.RAZORPAY_KEY_ID, orderId: order.id, amount: order.amount, currency: 'INR', name: 'Julo Milo', description: `${pack.coins} coins`, prefill: { name: u.name, email: u.email } };
   }));
 
   app.post('/wallet/verify', auth('user'), R(async (c) => {

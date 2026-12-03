@@ -6,6 +6,7 @@ import { useToast } from '../lib/toast.jsx';
 import { initials, warmFor } from '../components/Avatar.jsx';
 import Icon from '../components/Icon.jsx';
 import Coins from '../components/Coins.jsx';
+import { CAN_BUY_COINS } from '../lib/platform.js';
 import { preparePhoto } from '../lib/image.js';
 import Gallery from '../components/Gallery.jsx';
 
@@ -66,7 +67,7 @@ export default function Me() {
         {user.role === 'user' && <>
           <Link to="/app/wallet" className="me-wallet press">
             <span className="row" style={{ fontWeight: 800 }}><Icon name="wallet" size={18} />My Wallet</span>
-            <span className="row"><Coins value={user.coins} className="big" /><span className="spacer" /><span className="chip">Recharge</span><Icon name="chevron" size={18} /></span>
+            <span className="row"><Coins value={user.coins} className="big" /><span className="spacer" />{CAN_BUY_COINS && <span className="chip">Recharge</span>}<Icon name="chevron" size={18} /></span>
           </Link>
           <div className="me-grid">
             {[

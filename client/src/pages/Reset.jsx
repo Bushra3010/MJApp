@@ -22,7 +22,7 @@ export default function Reset() {
   };
   return (
     <div className="landing">
-      <img className="logo" src="/logo.png" alt="Milo Julo" style={{ width: 140, marginBottom: 16 }} />
+      <img className="logo" src="/logo.png" alt="Julo Milo" style={{ width: 140, marginBottom: 16 }} />
       <form className="card auth-card" onSubmit={submit}>
         <h2 style={{ fontSize: 20, fontWeight: 900, marginBottom: 14 }}>Choose a new password</h2>
         {!token ? <p className="error-text">This link is incomplete. <Link className="link" to="/login">Request a new one</Link>.</p> : (<>

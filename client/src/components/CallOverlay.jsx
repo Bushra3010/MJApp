@@ -5,6 +5,7 @@ import Avatar from './Avatar.jsx';
 import Icon from './Icon.jsx';
 import Coins from './Coins.jsx';
 import CallSummary from './CallSummary.jsx';
+import { CAN_BUY_COINS } from '../lib/platform.js';
 
 function Video({ stream, className, muted }) {
   const ref = useRef(null);
@@ -85,7 +86,7 @@ export default function CallOverlay() {
         )}
         {call.phase === 'active' && call.upgrade === 'waiting' && <span className="pill">Asking {peer.name} to switch to video…</span>}
         {call.phase === 'active' && call.lowBalance && !isHost && freeLeft <= 0 && (
-          <span className="pill warn">Low balance — call ends at the next minute. Recharge in Wallet.</span>
+          <span className="pill warn">Low balance — call ends at the next minute.{CAN_BUY_COINS && ' Recharge in Wallet.'}</span>
         )}
         {call.phase === 'ended' && call.summary?.status === 'ended' && (
           <span className="pill">{mmss(call.summary.seconds)} · {isHost ? <>earned <Coins value={call.summary.earned || 0} /></> : <>spent <Coins value={call.summary.charged} /></>}</span>

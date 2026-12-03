@@ -49,9 +49,9 @@ export default function ScreenGuard({ user }) {
 
   useEffect(() => { document.documentElement.classList.toggle('privacy-hide', hidden); }, [hidden]);
 
-  const mark = user ? `Milo Julo · ID ${user.id}` : '';
+  const mark = user ? `Julo Milo · ID ${user.id}` : '';
   return (<>
-    {hidden && <div className="privacy-cover" onPointerDown={() => setHidden(false)}><b>Milo Julo</b><span>Tap to continue</span></div>}
+    {hidden && <div className="privacy-cover" onPointerDown={() => setHidden(false)}><b>Julo Milo</b><span>Tap to continue</span></div>}
     {user && (
       <div className="wm" aria-hidden="true">
         {Array.from({ length: 24 }, (_, i) => <span key={i}>{mark}</span>)}

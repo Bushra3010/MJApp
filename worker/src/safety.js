@@ -1,4 +1,4 @@
-// Contact-sharing protection: spot phone numbers, WhatsApp and other ways to move a chat off Milo Julo.
+// Contact-sharing protection: spot phone numbers, WhatsApp and other ways to move a chat off Julo Milo.
 // Returns a short reason when the text looks like contact details, or null when it's fine.
 
 const NUM_WORDS = {
@@ -40,4 +40,4 @@ export function findContact(text) {
   return null;
 }
 
-export const CONTACT_ERROR = 'Sharing phone numbers, WhatsApp or other contact details is not allowed on Milo Julo. Please keep talking here — use an audio or video call.';
+export const CONTACT_ERROR = 'Sharing phone numbers, WhatsApp or other contact details is not allowed on Julo Milo. Please keep talking here — use an audio or video call.';

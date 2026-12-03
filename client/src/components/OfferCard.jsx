@@ -3,11 +3,13 @@ import { useAuth } from '../lib/auth.jsx';
 import { useRecharge } from '../lib/recharge.jsx';
 import Coins from './Coins.jsx';
 import Icon from './Icon.jsx';
+import { CAN_BUY_COINS } from '../lib/platform.js';
 
 export default function OfferCard({ style }) {
   const { user } = useAuth();
   const { openRecharge } = useRecharge();
   const low = (user?.coins ?? 0) < 30;
+  if (!CAN_BUY_COINS) return null; // hidden in the Play Store build
   return (
     <button className="offer-card press" style={style} onClick={() => openRecharge({ reason: low ? 'Your coins are running low. Recharge to keep calling.' : 'Pick a pack: coins are added instantly.' })}>
       <span className="oc-ic" aria-hidden="true">🎁</span>

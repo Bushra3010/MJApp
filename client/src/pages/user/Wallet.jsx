@@ -8,6 +8,7 @@ import { buyPack } from '../../lib/razorpay.js';
 import Icon from '../../components/Icon.jsx';
 import PackList from '../../components/PackList.jsx';
 import { useSearchParams } from 'react-router-dom';
+import { CAN_BUY_COINS } from '../../lib/platform.js';
 
 const KIND = { payout_reversed: 'Payout returned', purchase: 'Bought coins', bonus: 'Bonus', call: 'Call', chat: 'Chat', gift: 'Gift', admin_credit: 'Added by support', admin_debit: 'Adjusted by support' };
 
@@ -41,10 +42,12 @@ export default function Wallet() {
           <div className="amt"><Coins value={user.coins} /></div>
           <div style={{ fontWeight: 700, opacity: .9, fontSize: 13 }}>Use coins for calls, chats and gifts</div>
         </div>
-        {cfg.payments === 'test' && <div className="test-banner">Test mode: packs are credited instantly without payment. Add your Razorpay keys to take real payments.</div>}
-        {cfg.payments === 'off' && <div className="test-banner">Buying coins is temporarily unavailable.</div>}
-        <div className="section-title">Add coins</div>
-        <PackList packs={w?.packs || cfg.packs || []} onBuy={buy} buying={buying} disabled={cfg.payments === 'off'} />
+        {CAN_BUY_COINS && <>
+          {cfg.payments === 'test' && <div className="test-banner">Test mode: packs are credited instantly without payment. Add your Razorpay keys to take real payments.</div>}
+          {cfg.payments === 'off' && <div className="test-banner">Buying coins is temporarily unavailable.</div>}
+          <div className="section-title">Add coins</div>
+          <PackList packs={w?.packs || cfg.packs || []} onBuy={buy} buying={buying} disabled={cfg.payments === 'off'} />
+        </>}
         <div className="section-title">Every coin, accounted for</div>
         <div className="filters">
           {[['all', 'All'], ['topup', 'Top-up record'], ['spend', 'Spending history']].map(([k, l]) => (

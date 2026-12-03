@@ -41,7 +41,7 @@ export default function AuthCallback() {
 
   return (
     <div className="landing">
-      <img className="logo" src="/logo.png" alt="Milo Julo" style={{ width: 110, marginBottom: 16 }} />
+      <img className="logo" src="/logo.png" alt="Julo Milo" style={{ width: 110, marginBottom: 16 }} />
       <div className="card auth-card" style={{ textAlign: 'center' }}>
         {!error ? (<><div className="spinner" style={{ margin: '8px auto 14px' }} /><p className="muted">Signing you in with Google…</p></>) : (<>
           <p className="error-text" style={{ margin: '0 0 14px' }}>{error}</p>

@@ -1,5 +1,5 @@
 :root {
-  /* Accent scale: Milo Julo logo pink (#F41470). Names kept for compatibility. */
+  /* Accent scale: Julo Milo logo pink (#F41470). Names kept for compatibility. */
   --pink-50: #3a1a2a;
   --pink-100: #4a1d33;
   --pink-300: #ff7ab0;
@@ -718,7 +718,7 @@ table.t .avatar { width: 34px; height: 34px; }
 .phone-field .input { border: 0; background: transparent; }
 .input.otp { text-align: center; letter-spacing: .5em; font-size: 22px; font-weight: 800; }
 
-/* ================= customer app: Avyrona-style flow (Milo Julo colours) ================= */
+/* ================= customer app: Avyrona-style flow (Julo Milo colours) ================= */
 .live-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 3px rgba(52, 199, 89, .22); flex-shrink: 0; }
 .d-title { font-size: 24px; font-weight: 900; }
 .d-head .loc { gap: 6px; color: var(--text-2); font-size: 13px; }

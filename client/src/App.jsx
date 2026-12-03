@@ -68,7 +68,7 @@ export default function App() {
         <Route path="/login" element={user ? <Navigate to={home} replace /> : <Login />} />
         <Route path="/reset" element={<Reset />} />
         <Route path="/auth/callback" element={<AuthCallback />} />
-        {['terms', 'privacy', 'refunds', 'guidelines', 'contact'].map((p) => <Route key={p} path={`/${p}`} element={<Legal />} />)}
+        {['terms', 'privacy', 'refunds', 'guidelines', 'contact', 'delete-account', 'child-safety'].map((p) => <Route key={p} path={`/${p}`} element={<Legal />} />)}
 
         {APP === 'user' && <>
           <Route path="/app" element={<Guard role="user"><UserShell /></Guard>}>

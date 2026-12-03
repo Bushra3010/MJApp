@@ -20,11 +20,13 @@ new_sqlite_classes = ["Hub"]
 
 [vars]
 APP = "user"
+# Google Play (TWA) package; its signing fingerprints go in the ANDROID_SHA256_FINGERPRINT secret
+ANDROID_PACKAGE = "com.julomilo.app"
 # Google sign-in runs through Supabase Auth (public values; safe to commit)
 SUPABASE_URL = "https://edtnzipyxmclwdiyfeqm.supabase.co"
 SUPABASE_PUBLISHABLE_KEY = "sb_publishable_Egq0JeyEXYSdvE7MUN8HRw_YHnQVR2q"
-EMAIL_FROM = "Milo Julo <no-reply@example.com>"
-VAPID_SUBJECT = "mailto:support@example.com"
+EMAIL_FROM = "Julo Milo <no-reply@example.com>"
+VAPID_SUBJECT = "mailto:milojulooo@gmail.com"
 
 # Secrets (set with `npx wrangler secret put NAME`, never committed):
 #   JWT_SECRET               48+ random chars (required)

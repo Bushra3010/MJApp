@@ -67,7 +67,7 @@ export default function Login() {
   if (google) {
     return (
       <div className="landing">
-        <img className="logo" src="/logo.png" alt="Milo Julo" style={{ width: 110, marginBottom: 16 }} />
+        <img className="logo" src="/logo.png" alt="Julo Milo" style={{ width: 110, marginBottom: 16 }} />
         <form className="card auth-card" onSubmit={finishGoogle}>
           <h2 style={{ fontSize: 20, fontWeight: 900, marginBottom: 6 }}>Almost done</h2>
           <p className="muted" style={{ fontSize: 14, marginBottom: 14 }}>{APP === 'host' ? 'A few details for your host profile.' : 'A few details to finish your account.'}</p>
@@ -100,7 +100,7 @@ export default function Login() {
 
   return (
     <div className="landing">
-      <Link to="/"><img className="logo" src="/logo.png" alt="Milo Julo" style={{ width: 140, marginBottom: 16 }} /></Link>
+      <Link to="/"><img className="logo" src="/logo.png" alt="Julo Milo" style={{ width: 140, marginBottom: 16 }} /></Link>
       {APP === 'host' && mode !== 'forgot' && <HostBanner />}
       {APP === 'host' && mode !== 'forgot' && (
         <div className="card auth-card" style={{ marginBottom: 12 }}>

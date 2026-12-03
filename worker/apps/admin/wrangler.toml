@@ -1,4 +1,4 @@
-# Milo Julo admin app: its own address and build, sharing the Hub Durable Object owned by the "milo-julo" Worker.
+# Julo Milo admin app: its own address and build, sharing the Hub Durable Object owned by the "milo-julo" Worker.
 name = "milo-julo-admin"
 main = "../../src/gateway.js"
 compatibility_date = "2025-09-01"

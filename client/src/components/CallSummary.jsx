@@ -10,6 +10,7 @@ import { useRecharge, useStartCall } from '../lib/recharge.jsx';
 import Avatar, { initials, warmFor } from './Avatar.jsx';
 import Icon from './Icon.jsx';
 import Coins from './Coins.jsx';
+import { CAN_BUY_COINS } from '../lib/platform.js';
 
 /** Shown to customers after every call: how long it lasted, what it cost, and who else is free right now. */
 export default function CallSummary() {
@@ -59,7 +60,7 @@ export default function CallSummary() {
           </div>
         )}
         {rated && <p className="sum-msg">⭐ Thanks — your rating helps others</p>}
-        {outOfCoins && (
+        {outOfCoins && CAN_BUY_COINS && (
           <button className="btn btn-primary btn-block" onClick={() => then(() => openRecharge({ host: peer, type: call.type, reason: 'Recharge to keep talking.' }))}>
             <Icon name="coin" size={18} />Recharge &amp; call {peer.name} again
           </button>

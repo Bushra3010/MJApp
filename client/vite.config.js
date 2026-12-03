@@ -4,9 +4,9 @@ import react from '@vitejs/plugin-react';
 // One codebase, three apps. `vite --mode host` / `vite build --mode admin` etc.
 // Each build goes to dist/<app> and is deployed as its own Worker with its own address.
 const APPS = {
-  user: { name: 'Milo Julo', short: 'Milo Julo', desc: 'Video call, audio call and chat with new friends.', port: 5173 },
-  host: { name: 'Milo Julo Host', short: 'MJ Host', desc: 'Talk, connect and earn as a Milo Julo host.', port: 5174 },
-  admin: { name: 'Milo Julo Admin', short: 'MJ Admin', desc: 'Milo Julo administration.', port: 5175 },
+  user: { name: 'Julo Milo', short: 'Julo Milo', desc: 'Video call, audio call and chat with new friends.', port: 5173 },
+  host: { name: 'Julo Milo Host', short: 'JM Host', desc: 'Talk, connect and earn as a Julo Milo host.', port: 5174 },
+  admin: { name: 'Julo Milo Admin', short: 'JM Admin', desc: 'Julo Milo administration.', port: 5175 },
 };
 
 export default defineConfig(({ mode }) => {

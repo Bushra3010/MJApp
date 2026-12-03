@@ -97,6 +97,42 @@ const PAGES = {
     <p>As required by the Information Technology (Intermediary Guidelines and Digital Media Ethics Code) Rules, 2021:<br />
       {B.grievanceOfficer}<br />Email: <b>{B.grievanceEmail}</b><br />Complaints are acknowledged within 24 hours and resolved within 15 days.</p>
   </>) },
+  'child-safety': { title: 'Child safety standards', body: (<>
+    <p>{B.app} is run by {B.company}. It is only for adults aged 18 and over, and we have zero tolerance for child sexual abuse and exploitation (CSAE) and child sexual abuse material (CSAM).</p>
+    <h2>Our standards</h2>
+    <ul>
+      <li>Everyone must confirm a date of birth showing they are 18 or older before using {B.app}. Accounts found to belong to anyone under 18 are removed.</li>
+      <li>No one under 18 may appear on camera, in photos or in any content shared on {B.app}.</li>
+      <li>Any content, message or behaviour that sexualises, grooms, exploits or endangers a child is banned.</li>
+      <li>Accounts involved in CSAE are permanently banned and we report CSAM to the relevant authorities, including the National Cyber Crime Reporting Portal (cybercrime.gov.in) in India.</li>
+    </ul>
+    <h2>How to report</h2>
+    <p>Use <b>Report</b> on any profile, chat or call in the app. Every report is reviewed by our team. You can also email <b>{B.supportEmail}</b> with the subject "Child safety". We act on child safety reports as a priority.</p>
+    <h2>Child safety contact</h2>
+    <p>{B.grievanceOfficer}<br />Email: <b>{B.grievanceEmail}</b></p>
+    <p>See also our <Link className="link" to="/guidelines">Community Guidelines</Link> and <Link className="link" to="/terms">Terms</Link>.</p>
+  </>) },
+  'delete-account': { title: 'Delete your account', body: (<>
+    <p>You can delete your {B.app} account and its data at any time. {B.app} is run by {B.company}.</p>
+    <h2>Delete in the app</h2>
+    <ol>
+      <li>Open {B.app} and sign in.</li>
+      <li>Go to <b>Profile → Settings</b>.</li>
+      <li>Tap <b>Delete account</b> and confirm with your password (or type DELETE if you sign in with Google or phone).</li>
+    </ol>
+    <p>Your account is deleted straight away.</p>
+    <h2>Can't open the app?</h2>
+    <p>Email <b>{B.supportEmail}</b> from the email address on your account (or tell us the phone number you sign in with) with the subject "Delete my account". We delete it within 7 days and reply to confirm.</p>
+    <h2>What is deleted</h2>
+    <ul>
+      <li>Your profile: name, email, phone number, date of birth, gender, languages, bio and photos</li>
+      <li>Your chats and messages, blocks and reports</li>
+      <li>Push notification tokens and sign-in sessions</li>
+      <li>Unused coins (they cannot be refunded after deletion)</li>
+    </ul>
+    <h2>What is kept</h2>
+    <p>Call records (time and length) and coin transactions stay without your name, so hosts' earnings still add up. Payment records are kept for 8 years without your name, because Indian tax law requires it.</p>
+  </>) },
 };
 
 export default function Legal() {

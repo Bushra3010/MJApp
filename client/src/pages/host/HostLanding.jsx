@@ -12,10 +12,10 @@ const POINTS = [
 export default function HostLanding() {
   return (
     <div className="landing hero">
-      <div className="app-name">Milo Julo <span className="app-badge inline">Host</span></div>
+      <div className="app-name">Julo Milo <span className="app-badge inline">Host</span></div>
 
       <div style={{ width: '100%', maxWidth: 380, margin: '28px auto 0' }}>
-        <img src="/logo.png" alt="Milo Julo" style={{ width: 120, height: 120, borderRadius: 28, margin: '0 auto 22px', display: 'block' }} />
+        <img src="/logo.png" alt="Julo Milo" style={{ width: 120, height: 120, borderRadius: 28, margin: '0 auto 22px', display: 'block' }} />
         <ul className="host-points">
           {POINTS.map(([icon, title, text]) => (
             <li key={title}>
@@ -28,7 +28,7 @@ export default function HostLanding() {
 
       <div style={{ width: '100%' }}>
         <h1 className="big">Talk. Connect.<br /><em>Earn.</em></h1>
-        <p className="sub">Become a Milo Julo host and get paid to have great conversations.</p>
+        <p className="sub">Become a Julo Milo host and get paid to have great conversations.</p>
         <SlideToStart to="/login?mode=signup" label="Become a host" />
         <p className="alt">Already a host? <Link to="/login">Log in</Link></p>
         <LegalFooter />

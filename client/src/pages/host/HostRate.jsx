@@ -27,7 +27,7 @@ export default function HostRate() {
           <p className="row" style={{ justifyContent: 'center', gap: 6, flexWrap: 'wrap', fontSize: 12, opacity: .85, marginTop: 4 }}>
             <span>Members pay</span><span style={{ whiteSpace: 'nowrap' }}><Coins value={prog.videoRate} />/min video</span><span>·</span><span style={{ whiteSpace: 'nowrap' }}><Coins value={prog.audioRate} />/min audio</span>
           </p>
-          {prog.customRate && <p style={{ marginTop: 4, fontSize: 12, opacity: .85 }}>Member price set by Milo Julo for your profile.</p>}
+          {prog.customRate && <p style={{ marginTop: 4, fontSize: 12, opacity: .85 }}>Member price set by Julo Milo for your profile.</p>}
         </div>
         <LevelProgress prog={prog} />
         <div className="section-title">Levels</div>

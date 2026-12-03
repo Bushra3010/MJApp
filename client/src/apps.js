@@ -9,4 +9,4 @@ const PROD = {
 const DEV = { user: 'http://localhost:5173', host: 'http://localhost:5174', admin: 'http://localhost:5175' };
 
 export const APP_URL = import.meta.env.DEV ? DEV : PROD;
-export const APP_NAME = { user: 'Milo Julo', host: 'Milo Julo Host', admin: 'Milo Julo Admin' };
+export const APP_NAME = { user: 'Julo Milo', host: 'Julo Milo Host', admin: 'Julo Milo Admin' };

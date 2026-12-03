@@ -7,7 +7,7 @@ const FIELDS = [
   ['host_share_pct', 'Host share of chats & gifts (%)', 'Percent of coins spent on chat messages and gifts that the host earns. Calls pay the host by level (below).'],
   ['signup_bonus', 'Sign-up bonus coins', 'Free coins for new users.'],
   ['coin_to_inr', 'Payout value of 1 earned coin (₹)', 'Used to convert host earnings to rupees.'],
-  ['referral_pct', 'Invite reward (%)', 'A host who invites another host earns this % of what the invited host earns (paid by Milo Julo).'],
+  ['referral_pct', 'Invite reward (%)', 'A host who invites another host earns this % of what the invited host earns (paid by Julo Milo).'],
   ['min_withdraw_inr', 'Minimum withdrawal (₹)', 'Hosts can withdraw once their balance is worth this much.'],
   ['payout_sla_hours', 'Pay withdrawals within (hours)', 'Shown to hosts; requests older than this are marked overdue for admins.'],
   ['chat_limit', 'Chat messages per side', 'Each member and host can send this many messages in one chat, then only calls. 0 = no limit.'],

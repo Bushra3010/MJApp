@@ -4,6 +4,7 @@ import { useAuth } from './auth.jsx';
 import { useCall } from './call.jsx';
 import { useToast } from './toast.jsx';
 import { buyPack } from './razorpay.js';
+import { CAN_BUY_COINS } from './platform.js';
 import Sheet from '../components/Sheet.jsx';
 import PackList from '../components/PackList.jsx';
 import Avatar from '../components/Avatar.jsx';
@@ -52,9 +53,11 @@ export function RechargeProvider({ children }) {
             <p>{state.reason || 'Not enough coins. Recharge to continue.'}</p>
             <span className="faint">Your balance: <Coins value={user?.coins} /></span>
           </div>
-          {cfg?.payments === 'test' && <div className="test-banner">Test mode: packs are credited instantly without payment.</div>}
-          {cfg?.payments === 'off' && <div className="test-banner">Buying coins is temporarily unavailable.</div>}
-          {!cfg ? <div className="spinner" /> : <PackList packs={cfg.packs} onBuy={buy} buying={buying} disabled={cfg.payments === 'off'} />}
+          {!CAN_BUY_COINS ? <p className="faint" style={{ textAlign: 'center' }}>{"Coins can't be bought in this app yet."}</p> : <>
+            {cfg?.payments === 'test' && <div className="test-banner">Test mode: packs are credited instantly without payment.</div>}
+            {cfg?.payments === 'off' && <div className="test-banner">Buying coins is temporarily unavailable.</div>}
+            {!cfg ? <div className="spinner" /> : <PackList packs={cfg.packs} onBuy={buy} buying={buying} disabled={cfg.payments === 'off'} />}
+          </>}
         </Sheet>
       )}
     </Ctx.Provider>

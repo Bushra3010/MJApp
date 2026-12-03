@@ -29,7 +29,7 @@ export async function sendEmail(env, { to, subject, html, text }) {
   const res = await fetch('https://api.resend.com/emails', {
     method: 'POST',
     headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, 'content-type': 'application/json' },
-    body: JSON.stringify({ from: env.EMAIL_FROM || 'Milo Julo <no-reply@example.com>', to, subject, html, text }),
+    body: JSON.stringify({ from: env.EMAIL_FROM || 'Julo Milo <no-reply@example.com>', to, subject, html, text }),
   });
   if (!res.ok) throw new Error(`Email failed (${res.status})`);
   return res.json();

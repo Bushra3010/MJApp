@@ -68,8 +68,8 @@ test('F01-N2 host account on the friends app is pointed to the host app', async 
   await page.getByLabel('Email').fill(h.email);
   await page.getByLabel('Password').fill(h.password);
   await page.getByRole('button', { name: 'Log in', exact: true }).click(); // the tab is role=tab, so this is the submit button
-  await expect(page.getByText(/Please use the Milo Julo Host app/)).toBeVisible();
-  await expect(page.getByRole('link', { name: /Open Milo Julo Host/ })).toHaveAttribute('href', `${APP.host}/login`);
+  await expect(page.getByText(/Please use the Julo Milo Host app/)).toBeVisible();
+  await expect(page.getByRole('link', { name: /Open Julo Milo Host/ })).toHaveAttribute('href', `${APP.host}/login`);
 });
 
 test('F05-H1 host signs up on the host app and waits for approval', async ({ page }) => {

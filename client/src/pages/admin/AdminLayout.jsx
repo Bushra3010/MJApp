@@ -24,7 +24,7 @@ export default function AdminLayout() {
   return (
     <div className="admin">
       <aside>
-        <div className="brand"><img src="/icon-192.png" alt="" />Milo Julo Admin</div>
+        <div className="brand"><img src="/icon-192.png" alt="" />Julo Milo Admin</div>
         {links.map(([to, label, icon, end]) => <NavLink key={to} to={to} end={end}><Icon name={icon} size={18} />{label}{badge(to)}</NavLink>)}
         <div className="spacer" />
         <button className="btn btn-outline btn-sm" onClick={logout}><Icon name="logout" size={16} />Log out</button>

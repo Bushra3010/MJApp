@@ -35,7 +35,7 @@ export function SlideToStart({ to, label }) {
 export default function Landing() {
   return (
     <div className="landing hero">
-      <div className="app-name">Milo Julo</div>
+      <div className="app-name">Julo Milo</div>
 
       <div className="collage" aria-hidden="true">
         <div className="pcard c1">

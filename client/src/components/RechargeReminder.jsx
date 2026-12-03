@@ -6,6 +6,7 @@ import { useCall } from '../lib/call.jsx';
 import { useRecharge } from '../lib/recharge.jsx';
 import Icon from './Icon.jsx';
 import Coins from './Coins.jsx';
+import { CAN_BUY_COINS } from '../lib/platform.js';
 
 const FIRST_MS = 8_000;       // first reminder soon after opening the app
 const EVERY_MS = 2 * 60_000;  // then every 2 minutes
@@ -49,6 +50,7 @@ export default function RechargeReminder() {
   if (!shown) return null;
   const close = () => { setShown(false); snooze(10 * 60_000); };
   const go = () => { setShown(false); openRecharge({ reason: low ? 'Your coins are running low. Recharge to keep calling.' : 'Pick a pack: coins are added instantly.' }); };
+  if (!CAN_BUY_COINS) return null; // hidden in the Play Store build
   return (
     <div className="avail-pop rc-pop" role="status" aria-live="polite">
       <button className="ap-body" onClick={go} aria-label="Recharge coins">

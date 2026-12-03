@@ -20,7 +20,7 @@ export async function currentSubscription() {
 }
 
 export async function enablePush() {
-  if (!pushSupported()) throw new Error('This browser does not support notifications. On iPhone, add Milo Julo to your Home Screen first.');
+  if (!pushSupported()) throw new Error('This browser does not support notifications. On iPhone, add Julo Milo to your Home Screen first.');
   const perm = await Notification.requestPermission();
   if (perm !== 'granted') throw new Error('Notifications are blocked. Allow them in your browser settings.');
   const reg = (await navigator.serviceWorker.getRegistration()) || (await navigator.serviceWorker.register('/sw.js'));

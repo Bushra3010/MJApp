@@ -1,4 +1,4 @@
-// Milo Julo service worker: offline app shell + push notifications. API and socket traffic is never cached.
+// Julo Milo service worker: offline app shell + push notifications. API and socket traffic is never cached.
 const CACHE = 'mj-shell-v1';
 const SHELL = ['/', '/logo.png', '/icon-192.png', '/icon-512.png', '/manifest.webmanifest'];
 
@@ -26,12 +26,12 @@ self.addEventListener('fetch', (e) => {
 
 self.addEventListener('push', (e) => {
   let d = {};
-  try { d = e.data.json(); } catch { d = { title: 'Milo Julo', body: e.data?.text() }; }
+  try { d = e.data.json(); } catch { d = { title: 'Julo Milo', body: e.data?.text() }; }
   e.waitUntil((async () => {
     // Don't double-notify when the app is already open and visible.
     const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     if (wins.some((w) => w.visibilityState === 'visible') && !d.call) return;
-    await self.registration.showNotification(d.title || 'Milo Julo', {
+    await self.registration.showNotification(d.title || 'Julo Milo', {
       body: d.body, icon: '/icon-192.png', badge: '/icon-192.png', tag: d.tag, renotify: !!d.call,
       requireInteraction: !!d.call, vibrate: d.call ? [400, 200, 400, 200, 400] : [100], data: { url: d.url || '/' },
     });
