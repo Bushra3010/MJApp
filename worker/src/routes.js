@@ -2,7 +2,7 @@
 import { Hono } from 'hono';
 import { setCookie, deleteCookie } from 'hono/cookie';
 import { z } from 'zod';
-import { COIN_PACKS, publicUser, safeHost } from './db.js';
+import { coinPacks, publicUser, safeHost } from './db.js';
 import { hashPassword, verifyPassword, signJwt, randomToken, randomHex, sha256Hex } from './crypto.js';
 import { vapidKeys } from './push.js';
 import { verifySupabaseSession, supabaseProviders } from './supabase.js';
@@ -345,7 +345,7 @@ export function buildApi(h) {
   app.get('/ice', auth(), R(async (c) => ({ iceServers: await iceServersFor(env, c.get('user').id) })));
   app.get('/config', R(async () => ({
     chatCost: h.setting('chat_cost'),
-    packs: COIN_PACKS,
+    packs: coinPacks(db),
     payments: razorpayEnabled(env) ? 'razorpay' : testPaymentsAllowed() ? 'test' : 'off',
     ...(await (async () => {
       const pv = await supabaseProviders(env);
@@ -584,14 +584,34 @@ export function buildApi(h) {
     const u = c.get('user');
     return {
       coins: db.prepare('SELECT coins FROM users WHERE id = ?').get(u.id).coins,
-      packs: COIN_PACKS,
+      packs: coinPacks(db),
       transactions: db.prepare('SELECT * FROM transactions WHERE user_id = ? ORDER BY id DESC LIMIT 200').all(u.id),
     };
   }));
 
+  // ---- coin offers ----
+  const offerOut = (o) => ({
+    id: o.id, title: o.title, subtitle: o.subtitle, description: o.description,
+    features: String(o.features || '').split('\n').map((x) => x.trim()).filter(Boolean),
+    coins: o.coins, originalPrice: o.original_price, price: o.price, buttonText: o.button_text || 'Buy now',
+    percentOff: o.percent_off ?? (o.original_price > o.price ? Math.round((1 - o.price / o.original_price) * 100) : 0),
+    startsAt: o.starts_at, endsAt: o.ends_at, image: o.image || null,
+  });
+  const liveOffers = () => {
+    const now = new Date().toISOString();
+    return db.prepare(`SELECT * FROM coin_offers WHERE enabled = 1 AND (starts_at IS NULL OR starts_at = '' OR starts_at <= ?)
+      AND (ends_at IS NULL OR ends_at = '' OR ends_at > ?) ORDER BY sort, id`).all(now, now);
+  };
+  app.get('/offers', auth(), R(() => ({ now: new Date().toISOString(), offers: liveOffers().map(offerOut) })));
+
   app.post('/wallet/order', auth('user'), R(async (c) => {
-    const { packId } = parse(z.object({ packId: z.string() }), await body(c));
-    const pack = COIN_PACKS.find((p) => p.id === packId);
+    const { packId, offerId } = parse(z.object({ packId: z.string().optional(), offerId: z.coerce.number().int().optional() }), await body(c));
+    let pack = packId ? coinPacks(db).find((p) => p.id === packId) : null;
+    if (offerId) {
+      const o = liveOffers().find((x) => x.id === offerId);
+      if (!o) throw bad('This offer has ended');
+      pack = { id: `offer:${o.id}`, coins: o.coins, price: o.price };
+    }
     if (!pack) throw bad('Pick a coin pack');
     const u = c.get('user');
     if (!razorpayEnabled(env)) {
@@ -1104,6 +1124,77 @@ export function buildApi(h) {
     return { ok: true };
   }));
   A.delete('/offers/:id', R((c) => { db.prepare('DELETE FROM offers WHERE id = ?').run(Number(c.req.param('id'))); return { ok: true }; }));
+  // coin offers (member app offer page)
+  const isoOrNull = z.union([z.string().trim().max(40), z.null()]).optional()
+    .transform((v) => (v ? (Number.isNaN(Date.parse(v)) ? undefined : new Date(v).toISOString()) : v === undefined ? undefined : null));
+  const coinOfferSchema = z.object({
+    title: z.string().trim().min(2).max(60), subtitle: z.string().trim().max(80).default(''), description: z.string().trim().max(300).default(''),
+    features: z.string().max(600).default(''), coins: z.coerce.number().int().min(1).max(1_000_000),
+    original_price: z.coerce.number().int().min(1).max(1_000_000), price: z.coerce.number().int().min(1).max(1_000_000),
+    percent_off: z.union([z.coerce.number().int().min(0).max(100), z.null()]).optional(), button_text: z.string().trim().max(30).default('Buy now'),
+    starts_at: isoOrNull, ends_at: isoOrNull, enabled: z.boolean().default(true), sort: z.coerce.number().int().default(0),
+  });
+  const offerRow = (f) => ({ ...f, enabled: f.enabled === undefined ? undefined : (f.enabled ? 1 : 0) });
+  // coin packs (Wallet / Add coins)
+  A.get('/coin-packs', R(() => coinPacks(db)));
+  A.put('/coin-packs', R(async (c) => {
+    const list = parse(z.array(z.object({
+      id: z.string().trim().max(20).optional(), coins: z.coerce.number().int().min(1).max(1_000_000),
+      price: z.coerce.number().int().min(1).max(1_000_000), tag: z.string().trim().max(20).optional(),
+    })).min(1).max(12), await body(c));
+    const used = new Set();
+    const packs = list.map((p) => {
+      let id = p.id && /^[a-z0-9_-]+$/i.test(p.id) && !used.has(p.id) ? p.id : `k${p.coins}_${p.price}`;
+      while (used.has(id)) id += 'x';
+      used.add(id);
+      return { id, coins: p.coins, price: p.price, ...(p.tag ? { tag: p.tag } : {}) };
+    });
+    db.prepare("INSERT INTO meta (key, value) VALUES ('coin_packs', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(JSON.stringify(packs));
+    return packs;
+  }));
+  A.get('/coin-offers', R(() => db.prepare('SELECT * FROM coin_offers ORDER BY sort, id').all()));
+  A.post('/coin-offers', R(async (c) => {
+    const f = offerRow(parse(coinOfferSchema, await body(c)));
+    if (f.price > f.original_price) throw bad('The offer price should not be more than the original price');
+    const cols = Object.keys(f).filter((k) => f[k] !== undefined);
+    const id = db.prepare(`INSERT INTO coin_offers (${cols.join(',')}) VALUES (${cols.map(() => '?').join(',')})`).run(...cols.map((k) => f[k])).lastInsertRowid;
+    return db.prepare('SELECT * FROM coin_offers WHERE id = ?').get(id);
+  }));
+  A.patch('/coin-offers/:id', R(async (c) => {
+    const id = Number(c.req.param('id'));
+    const cur = db.prepare('SELECT * FROM coin_offers WHERE id = ?').get(id);
+    if (!cur) throw bad('Offer not found', 404);
+    const f = offerRow(parse(coinOfferSchema.partial(), await body(c)));
+    const next = { ...cur, ...Object.fromEntries(Object.entries(f).filter(([, v]) => v !== undefined)) };
+    if (next.price > next.original_price) throw bad('The offer price should not be more than the original price');
+    for (const [k, v] of Object.entries(f)) if (v !== undefined) db.prepare(`UPDATE coin_offers SET ${k} = ? WHERE id = ?`).run(v, id);
+    return db.prepare('SELECT * FROM coin_offers WHERE id = ?').get(id);
+  }));
+  A.post('/coin-offers/:id/image', R(async (c) => {
+    const id = Number(c.req.param('id'));
+    const cur = db.prepare('SELECT * FROM coin_offers WHERE id = ?').get(id);
+    if (!cur) throw bad('Offer not found', 404);
+    const form = await c.req.parseBody().catch(() => ({}));
+    const file = form.photo;
+    if (!file || typeof file === 'string') throw bad('Choose an image');
+    if (file.size > MAX_UPLOAD) throw bad('Image must be under 2 MB');
+    const buf = new Uint8Array(await file.arrayBuffer());
+    const type = sniffImage(buf);
+    if (!type) throw bad('Use a JPG, PNG or WebP image');
+    const name = `${randomHex(16)}.${type.split('/')[1]}`;
+    db.prepare('INSERT INTO uploads (name, user_id, type, data) VALUES (?,?,?,?)').run(name, c.get('user').id, type, buf.buffer);
+    if (cur.image?.startsWith('/uploads/')) db.prepare('DELETE FROM uploads WHERE name = ?').run(cur.image.slice(9));
+    db.prepare('UPDATE coin_offers SET image = ? WHERE id = ?').run(`/uploads/${name}`, id);
+    return db.prepare('SELECT * FROM coin_offers WHERE id = ?').get(id);
+  }));
+  A.delete('/coin-offers/:id/image', R((c) => {
+    const id = Number(c.req.param('id'));
+    const cur = db.prepare('SELECT * FROM coin_offers WHERE id = ?').get(id);
+    if (cur?.image?.startsWith('/uploads/')) db.prepare('DELETE FROM uploads WHERE name = ?').run(cur.image.slice(9));
+    db.prepare('UPDATE coin_offers SET image = NULL WHERE id = ?').run(id);
+    return db.prepare('SELECT * FROM coin_offers WHERE id = ?').get(id);
+  }));
+  A.delete('/coin-offers/:id', R((c) => { db.prepare('DELETE FROM coin_offers WHERE id = ?').run(Number(c.req.param('id'))); return { ok: true }; }));
 
   const youtubeId = (url) => {
     const m = String(url).match(/(?:youtu\.be\/|v=|shorts\/|embed\/)([\w-]{11})/) || String(url).match(/^([\w-]{11})$/);

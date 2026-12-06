@@ -188,16 +188,41 @@ try {
   let v = await req('/wallet/verify', { method: 'POST', body: { razorpay_order_id: order.orderId, razorpay_payment_id: 'pay_1', razorpay_signature: 'forged' } }, U);
   assert.equal(v.status, 400); ok('forged checkout signature rejected');
   v = await req('/wallet/verify', { method: 'POST', body: { razorpay_order_id: order.orderId, razorpay_payment_id: 'pay_1', razorpay_signature: hmac(RZP.secret, `${order.orderId}|pay_1`) } }, U);
-  assert.equal(v.body.coins, 253); ok('verified payment credits 250 coins');
+  assert.equal(v.body.coins, 503); ok('verified payment credits 500 coins');
   const wb = JSON.stringify({ event: 'payment.captured', payload: { payment: { entity: { id: 'pay_1', order_id: order.orderId } } } });
   assert.equal((await req('/webhooks/razorpay', { method: 'POST', raw: wb, headers: { 'x-razorpay-signature': 'nope' } })).status, 400); ok('webhook with bad signature rejected');
   for (let i = 0; i < 2; i++) await req('/webhooks/razorpay', { method: 'POST', raw: wb, headers: { 'x-razorpay-signature': hmac(RZP.wh, wb), 'x-razorpay-event-id': 'evt_1' } });
-  assert.equal((await req('/wallet', {}, U)).body.coins, 253); ok('webhook + browser callback + retry credit exactly once');
-  const order2 = (await req('/wallet/order', { method: 'POST', body: { packId: 'p1' } }, U)).body;
+  assert.equal((await req('/wallet', {}, U)).body.coins, 503); ok('webhook + browser callback + retry credit exactly once');
+  const order2 = (await req('/wallet/order', { method: 'POST', body: { packId: 'p3' } }, U)).body;
   const wb2 = JSON.stringify({ event: 'order.paid', payload: { payment: { entity: { id: 'pay_2', order_id: order2.orderId } } } });
   await req('/webhooks/razorpay', { method: 'POST', raw: wb2, headers: { 'x-razorpay-signature': hmac(RZP.wh, wb2), 'x-razorpay-event-id': 'evt_2' } });
-  assert.equal((await req('/wallet', {}, U)).body.coins, 353); ok('webhook alone credits when the browser closed early');
+  assert.equal((await req('/wallet', {}, U)).body.coins, 1203); ok('webhook alone credits when the browser closed early');
   assert.equal((await req('/wallet/verify', { method: 'POST', body: { razorpay_order_id: order.orderId, razorpay_payment_id: 'pay_1', razorpay_signature: hmac(RZP.secret, `${order.orderId}|pay_1`) } }, U2)).status, 404); ok("can't claim someone else's order");
+
+  // ---------- coin offers & packs (admin-managed) ----------
+  const live0 = (await req('/offers', {}, U)).body;
+  assert.equal(live0.offers[0].title, 'Limited Offer'); assert.equal(live0.offers[0].coins, 500); assert.equal(live0.offers[0].percentOff, 50); ok('a starter limited offer is live');
+  const newO = (await req('/admin/coin-offers', { method: 'POST', body: { title: 'Weekend deal', coins: 900, original_price: 300, price: 199, features: 'A\nB', ends_at: new Date(Date.now() + 3600_000).toISOString() } }, A)).body;
+  assert.ok(newO.id);
+  assert.equal((await req('/admin/coin-offers', { method: 'POST', body: { title: 'Bad', coins: 9, original_price: 10, price: 50 } }, A)).status, 400); ok('admin adds an offer; offer price above the original is refused');
+  const wk = (await req('/offers', {}, U)).body.offers.find((o) => o.id === newO.id);
+  assert.deepEqual(wk.features, ['A', 'B']); assert.equal(wk.percentOff, 34); ok('offer shows in the app with features and the worked-out % off');
+  await req(`/admin/coin-offers/${newO.id}`, { method: 'PATCH', body: { price: 149, percent_off: 60 } }, A);
+  const wk2 = (await req('/offers', {}, U)).body.offers.find((o) => o.id === newO.id);
+  assert.equal(wk2.price, 149); assert.equal(wk2.percentOff, 60); ok('admin price and % changes reach the app at once');
+  const oOrder = (await req('/wallet/order', { method: 'POST', body: { offerId: newO.id } }, U)).body;
+  assert.equal(oOrder.amount, 14900); ok('buying an offer creates a payment for the offer price');
+  await req(`/admin/coin-offers/${newO.id}`, { method: 'PATCH', body: { enabled: false } }, A);
+  assert.ok(!(await req('/offers', {}, U)).body.offers.some((o) => o.id === newO.id));
+  assert.equal((await req('/wallet/order', { method: 'POST', body: { offerId: newO.id } }, U)).status, 400); ok('a turned-off offer disappears and cannot be bought');
+  await req(`/admin/coin-offers/${newO.id}`, { method: 'PATCH', body: { enabled: true, starts_at: new Date(Date.now() + 86400_000).toISOString() } }, A);
+  assert.ok(!(await req('/offers', {}, U)).body.offers.some((o) => o.id === newO.id)); ok('a scheduled offer stays hidden until it starts');
+  assert.equal((await req(`/admin/coin-offers/${newO.id}`, { method: 'DELETE' }, A)).status, 200);
+  assert.equal((await req('/admin/coin-offers', {}, U)).status, 403); ok('only admins manage offers');
+  const packs = (await req('/admin/coin-packs', { method: 'PUT', body: [{ coins: 600, price: 99, tag: 'Popular' }, { coins: 2000, price: 299 }] }, A)).body;
+  assert.equal(packs.length, 2);
+  assert.deepEqual((await req('/config')).body.packs.map((p) => p.coins), [600, 2000]);
+  assert.equal((await req('/wallet/order', { method: 'POST', body: { packId: packs[1].id } }, U)).body.amount, 29900); ok('admin edits coin packs; the app and checkout use them');
 
   // ---------- TURN ----------
   const turn = (await req('/ice', {}, U)).body.iceServers.find((s) => String(s.urls).includes('turn:'));

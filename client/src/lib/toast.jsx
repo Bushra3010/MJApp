@@ -1,18 +1,20 @@
-import { createContext, useCallback, useContext, useState } from 'react';
+import { createContext, useCallback, useContext, useRef, useState } from 'react';
 
 const ToastCtx = createContext(() => {});
+/** One notice at a time: a new one replaces the old, and repeating the same text just keeps it up a little longer. */
 export function ToastProvider({ children }) {
-  const [items, setItems] = useState([]);
+  const [item, setItem] = useState(null);
+  const timer = useRef(null);
   const toast = useCallback((text, kind = 'info') => {
-    const id = Math.random();
-    setItems((x) => [...x, { id, text, kind }]);
-    setTimeout(() => setItems((x) => x.filter((i) => i.id !== id)), 3500);
+    setItem((cur) => (cur && cur.text === text && cur.kind === kind ? cur : { id: Math.random(), text, kind }));
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => setItem(null), 3500);
   }, []);
   return (
     <ToastCtx.Provider value={toast}>
       {children}
       <div className="toasts" role="status" aria-live="polite">
-        {items.map((t) => <div key={t.id} className={`toast toast-${t.kind}`}>{t.text}</div>)}
+        {item && <div key={item.id} className={`toast toast-${item.kind}`}>{item.text}</div>}
       </div>
     </ToastCtx.Provider>
   );

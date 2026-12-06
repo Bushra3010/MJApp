@@ -7,7 +7,11 @@ export default function TopBar({ title, right, logo = true }) {
   const { user } = useAuth();
   return (
     <header className="topbar">
-      {logo && <img className="brand" src="/icon-192.png" alt="" />}
+      {logo && (
+        <Link to={user?.role === 'host' ? '/host' : '/app'} className="brand-link press" aria-label="Go to home">
+          <img className="brand" src="/icon-192.png" alt="" />
+        </Link>
+      )}
       <h1>{title}</h1>
       <div className="spacer" />
       {right ?? (user?.role === 'user' && (

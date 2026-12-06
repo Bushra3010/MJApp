@@ -15,8 +15,12 @@ function loadCheckout() {
 }
 
 /** Resolves with the new coin balance, or null if the user closed the payment window. */
-export async function buyPack(packId) {
-  const order = await api('/wallet/order', { method: 'POST', body: { packId } });
+export const buyPack = (packId) => checkout({ packId });
+/** Buy a limited-time coin offer set by the admin. */
+export const buyOffer = (offerId) => checkout({ offerId });
+
+async function checkout(what) {
+  const order = await api('/wallet/order', { method: 'POST', body: what });
   if (order.mode === 'test') return order.coins;
   await loadCheckout();
   return new Promise((resolve, reject) => {

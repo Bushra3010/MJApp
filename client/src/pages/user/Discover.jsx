@@ -48,7 +48,6 @@ export default function Discover() {
     return onlyOnline ? sorted.filter((h) => h.online) : sorted;
   }, [hosts, onlyOnline]);
   const freeCount = hosts?.filter((h) => isFree(h)).length || 0;
-  const faces = (hosts || []).filter((h) => isFree(h)).slice(0, 3);
 
   return (
     <>
@@ -64,19 +63,12 @@ export default function Discover() {
         </Link>
       </header>
       <div className="page" style={{ paddingTop: 0 }}>
-        <Link to="/app/match" className="match-strip press">
-          <div className="faces">{faces.length ? faces.map((f) => <Avatar key={f.id} src={f.avatar} name={f.name} size={34} />) : <span className="mi"><Icon name="cards" size={18} /></span>}</div>
-          <div style={{ minWidth: 0, flex: 1 }}>
-            <b>Random video match</b>
-            <span>{freeCount ? `${freeCount} ready for a video call` : 'Meet someone new in seconds'}</span>
-          </div>
-          <Icon name="chevron" size={20} />
-        </Link>
         <OfferCard style={{ marginBottom: 12 }} />
         {user?.free_trial?.available && <div className="trial-chip" style={{ marginBottom: 12 }}>🎁 Your first call is free for {user.free_trial.seconds} seconds</div>}
         <div className="filters">
-          <button className={onlyOnline ? 'on' : ''} onClick={() => setOnlyOnline(!onlyOnline)} aria-pressed={onlyOnline}><i className="live-dot" />Online</button>
-          {LANGS.map((l) => <button key={l} className={lang === l ? 'on' : ''} onClick={() => setLang(l)} aria-pressed={lang === l}>{l}</button>)}
+          {/* one filter at a time: Online, All, or a single language */}
+          <button className={onlyOnline ? 'on' : ''} onClick={() => { setOnlyOnline(true); setLang('All'); }} aria-pressed={onlyOnline}><i className="live-dot" />Online</button>
+          {LANGS.map((l) => { const on = !onlyOnline && lang === l; return <button key={l} className={on ? 'on' : ''} onClick={() => { setOnlyOnline(false); setLang(l); }} aria-pressed={on}>{l}</button>; })}
         </div>
         {!list ? (
           <div className="h-grid">{[0, 1, 2, 3].map((i) => <div key={i} className="skeleton h-tile" />)}</div>

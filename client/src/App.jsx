@@ -17,6 +17,7 @@ import Match from './pages/user/Match.jsx';
 import { RechargeProvider } from './lib/recharge.jsx';
 import HostProfile from './pages/user/HostProfile.jsx';
 import Wallet from './pages/user/Wallet.jsx';
+import Offer from './pages/user/Offer.jsx';
 import Chats from './pages/Chats.jsx';
 import ChatThread from './pages/ChatThread.jsx';
 import Me from './pages/Me.jsx';
@@ -43,6 +44,7 @@ import AdminCalls from './pages/admin/AdminCalls.jsx';
 import AdminReports from './pages/admin/AdminReports.jsx';
 import AdminPayouts from './pages/admin/AdminPayouts.jsx';
 import AdminSettings from './pages/admin/AdminSettings.jsx';
+import AdminCoinOffers from './pages/admin/AdminCoinOffers.jsx';
 import AdminContent from './pages/admin/AdminContent.jsx';
 import AdminSafety from './pages/admin/AdminSafety.jsx';
 import AdminVerifications from './pages/admin/AdminVerifications.jsx';
@@ -82,6 +84,8 @@ export default function App() {
           </Route>
           <Route path="/app/host/:id" element={<Guard role="user"><HostProfile /></Guard>} />
           <Route path="/app/chat/:id" element={<Guard role="user"><ChatThread /></Guard>} />
+          <Route path="/app/offer" element={<Guard role="user"><Offer /></Guard>} />
+          <Route path="/app/offer/:id" element={<Guard role="user"><Offer /></Guard>} />
         </>}
 
         {APP === 'host' && <>
@@ -117,6 +121,7 @@ export default function App() {
             <Route path="reports" element={<AdminReports />} />
             <Route path="payouts" element={<AdminPayouts />} />
             <Route path="content" element={<AdminContent />} />
+            <Route path="coin-offers" element={<AdminCoinOffers />} />
             <Route path="safety" element={<AdminSafety />} />
             <Route path="verification" element={<AdminVerifications />} />
             <Route path="settings" element={<AdminSettings />} />

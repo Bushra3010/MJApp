@@ -6,7 +6,7 @@ import Icon from '../../components/Icon.jsx';
 
 const links = [
   ['/admin', 'Dashboard', 'chart', true], ['/admin/users', 'Users', 'users'], ['/admin/hosts', 'Hosts', 'star'], ['/admin/verification', 'Verification', 'verified'],
-  ['/admin/calls', 'Calls', 'phone'], ['/admin/reports', 'Reports', 'flag'], ['/admin/safety', 'Safety', 'shield'], ['/admin/payouts', 'Payouts', 'cash'], ['/admin/content', 'Offers & videos', 'play'], ['/admin/settings', 'Settings', 'gear'],
+  ['/admin/calls', 'Calls', 'phone'], ['/admin/reports', 'Reports', 'flag'], ['/admin/safety', 'Safety', 'shield'], ['/admin/payouts', 'Payouts', 'cash'], ['/admin/coin-offers', 'Coin offers', 'coin'], ['/admin/content', 'Offers & videos', 'play'], ['/admin/settings', 'Settings', 'gear'],
 ];
 export default function AdminLayout() {
   const { logout, socket } = useAuth();

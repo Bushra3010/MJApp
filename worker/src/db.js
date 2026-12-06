@@ -255,6 +255,29 @@ const SCHEMA = [
   CREATE TABLE IF NOT EXISTS upload_parts (name TEXT NOT NULL, idx INTEGER NOT NULL, data BLOB NOT NULL, PRIMARY KEY (name, idx));`,
   // v9 — sharing contact details bans the account on the first attempt (admins can change this in Settings)
   `UPDATE settings SET value = '1' WHERE key = 'contact_block_after' AND value = '3';`,
+  // v10 — coin offers (limited-time deals the admin manages; shown on the offer page in the member app)
+  `CREATE TABLE IF NOT EXISTS coin_offers (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    title TEXT NOT NULL,
+    subtitle TEXT NOT NULL DEFAULT '',
+    description TEXT NOT NULL DEFAULT '',
+    features TEXT NOT NULL DEFAULT '',      -- one per line
+    coins INTEGER NOT NULL,
+    original_price INTEGER NOT NULL,        -- rupees
+    price INTEGER NOT NULL,                 -- rupees
+    percent_off INTEGER,                    -- shown as "50% OFF"; worked out from the prices when empty
+    button_text TEXT NOT NULL DEFAULT 'Buy now',
+    starts_at TEXT, ends_at TEXT,           -- ISO times; empty = no limit
+    enabled INTEGER NOT NULL DEFAULT 1,
+    sort INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  INSERT INTO coin_offers (title, subtitle, description, features, coins, original_price, price, percent_off, ends_at, sort)
+    VALUES ('Limited Offer', 'Today only', 'Double the talk time for the same price.',
+      'Unlock video calls' || char(10) || 'Talk to verified hosts' || char(10) || 'Coins never expire',
+      500, 200, 100, 50, strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '+7 days'), 1);`,
+  // v11 — optional banner image on a coin offer
+  `ALTER TABLE coin_offers ADD COLUMN image TEXT;`,
 ];
 
 export const DEFAULT_SETTINGS = {
@@ -279,13 +302,20 @@ export function safeHost(hp) {
   return { ...rest, bank_account_last4: bank_account ? String(bank_account).slice(-4) : null };
 }
 
-export const COIN_PACKS = [
-  { id: 'p1', coins: 100, price: 49 },
-  { id: 'p2', coins: 250, price: 99, tag: 'Popular' },
+export const COIN_PACKS = [ // default packs; the admin panel can change them (stored in meta 'coin_packs')
+  { id: 'p2', coins: 500, price: 99, tag: 'Popular' },
   { id: 'p3', coins: 700, price: 249 },
   { id: 'p4', coins: 1500, price: 499, tag: 'Best value' },
   { id: 'p5', coins: 3500, price: 999 },
 ];
+/** Coin packs as set in the admin panel, or the defaults above. */
+export function coinPacks(db) {
+  try {
+    const v = JSON.parse(db.prepare("SELECT value FROM meta WHERE key = 'coin_packs'").get()?.value || 'null');
+    if (Array.isArray(v) && v.length) return v;
+  } catch { /* fall back */ }
+  return COIN_PACKS;
+}
 
 export function migrate(db) {
   db.exec('CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)');

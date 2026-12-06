@@ -1,3 +1,4 @@
+import DobPicker from '../components/DobPicker.jsx';
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../lib/auth.jsx';
@@ -16,7 +17,6 @@ const COPY = {
 };
 
 const LANGS = ['Hindi', 'English', 'Tamil', 'Telugu', 'Kannada', 'Malayalam', 'Marathi', 'Bengali', 'Gujarati', 'Punjabi', 'Odia'];
-const maxDob = () => { const d = new Date(); d.setFullYear(d.getFullYear() - 18); return d.toISOString().slice(0, 10); };
 
 export default function Login() {
   const [params] = useSearchParams();
@@ -73,8 +73,8 @@ export default function Login() {
           <p className="muted" style={{ fontSize: 14, marginBottom: 14 }}>{APP === 'host' ? 'A few details for your host profile.' : 'A few details to finish your account.'}</p>
           <div className="google-who"><span aria-hidden="true">{google.provider === 'phone' ? '📱' : 'G'}</span><div><b>{google.provider === 'phone' ? 'Phone verified' : (google.name || 'Google account')}</b><span className="faint">{google.phone || google.email}</span></div></div>
           {google.needsName && <div className="field"><label htmlFor="gname">Your name</label><input id="gname" className="input" value={form.name} onChange={set('name')} required minLength={2} maxLength={40} autoComplete="name" /></div>}
-          <div className="row" style={{ gap: 10, alignItems: 'flex-start' }}>
-            <div className="field" style={{ flex: 1 }}><label htmlFor="gdob">Date of birth</label><input id="gdob" type="date" className="input" value={form.birthDate} onChange={set('birthDate')} max={maxDob()} required /></div>
+          <div className="row" style={{ gap: 10, alignItems: 'flex-start', flexWrap: 'wrap' }}>
+            <div className="field" style={{ flex: '1 1 100%' }}><label htmlFor="gdob" id="gdob-label">Date of birth</label><DobPicker id="gdob" value={form.birthDate} onChange={(v) => setForm((f) => ({ ...f, birthDate: v }))} /></div>
             {APP !== 'admin' && <div className="field" style={{ flex: 1 }}><label htmlFor="ggender">Gender</label>
               <select id="ggender" className="input" value={form.gender} onChange={set('gender')}>
                 <option value="">Prefer not to say</option><option value="female">Female</option><option value="male">Male</option><option value="other">Other</option>
@@ -126,8 +126,8 @@ export default function Login() {
         {mode === 'signup' && APP === 'host' && <p className="muted" style={{ marginBottom: 14, fontSize: 14 }}>Talk to people in your language and earn for every minute. Your profile goes live after our team approves it.</p>}
         {mode === 'signup' && (<>
           <div className="field"><label htmlFor="name">Name</label><input id="name" className="input" value={form.name} onChange={set('name')} required minLength={2} maxLength={40} autoComplete="name" /></div>
-          <div className="row" style={{ gap: 10, alignItems: 'flex-start' }}>
-            <div className="field" style={{ flex: 1 }}><label htmlFor="dob">Date of birth</label><input id="dob" type="date" className="input" value={form.birthDate} onChange={set('birthDate')} max={maxDob()} required /></div>
+          <div className="row" style={{ gap: 10, alignItems: 'flex-start', flexWrap: 'wrap' }}>
+            <div className="field" style={{ flex: '1 1 100%' }}><label htmlFor="dob" id="dob-label">Date of birth</label><DobPicker id="dob" value={form.birthDate} onChange={(v) => setForm((f) => ({ ...f, birthDate: v }))} /></div>
             <div className="field" style={{ flex: 1 }}><label htmlFor="gender">Gender</label>
               <select id="gender" className="input" value={form.gender} onChange={set('gender')}>
                 <option value="">Prefer not to say</option><option value="female">Female</option><option value="male">Male</option><option value="other">Other</option>
