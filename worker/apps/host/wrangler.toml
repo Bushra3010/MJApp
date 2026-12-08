@@ -18,3 +18,7 @@ script_name = "milo-julo"
 
 [vars]
 APP = "host"
+# Google Play (TWA) host app: package and signing fingerprints for /.well-known/assetlinks.json
+# (public values — Play app signing key, then the upload key).
+ANDROID_PACKAGE = "com.julomilo.host"
+ANDROID_SHA256_FINGERPRINT = "99:E8:CB:81:EC:3D:48:48:E5:92:9D:1E:C0:A6:ED:09:59:9F:EF:18:AA:68:F8:2E:60:BA:2F:64:6C:63:98:68,58:A5:84:8D:D8:9A:7C:EC:0B:F9:5F:EB:86:30:08:1D:CC:3B:9F:95:EE:C3:1D:9A:8F:69:68:6E:AC:EC:57:77"
