@@ -25,7 +25,9 @@ export const verifyWebhookSignature = async (env, raw, signature) =>
 // authenticated status API says "completed" for the transaction we created, at the exact amount.
 export const bokapgEnabled = (env) => Boolean(env.BOKAPG_API_TOKEN);
 const bokapgBase = (env) => (env.BOKAPG_API_BASE || 'https://payfromupi.com/api').replace(/\/+$/, '');
-const bokapgHosts = (env) => (env.BOKAPG_CHECKOUT_HOSTS || 'bokapg.com').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+// BokaPG serves its pay pages from changing domains, so any https link from its authenticated API is
+// accepted unless BOKAPG_CHECKOUT_HOSTS pins a list. Coins are still credited only by the status API.
+const bokapgHosts = (env) => String(env.BOKAPG_CHECKOUT_HOSTS || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
 
 async function bokapgPost(env, path, payload) {
   const res = await fetch(`${bokapgBase(env)}${path}`, {
@@ -61,7 +63,8 @@ export async function createBokapgTransaction(env, { amountRupees, name, email, 
   }
   let url;
   try { url = new URL(link); } catch { url = null; }
-  if (!url || url.protocol !== 'https:' || !bokapgHosts(env).includes(url.hostname.toLowerCase())) {
+  const pinned = bokapgHosts(env);
+  if (!url || url.protocol !== 'https:' || (pinned.length && !pinned.includes(url.hostname.toLowerCase()))) {
     console.error('BokaPG returned a payment link on an unexpected host', url?.hostname);
     throw Object.assign(new Error('Could not start payment. Please try again.'), { status: 502 });
   }
