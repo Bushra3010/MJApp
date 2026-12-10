@@ -13,6 +13,9 @@ const FIELDS = [
   ['chat_limit', 'Chat messages per side', 'Each member and host can send this many messages in one chat, then only calls. 0 = no limit.'],
   ['chat_max_chars', 'Longest chat message (letters)', 'Messages longer than this cannot be sent. 0 = no limit.'],
   ['contact_block_after', 'Ban host or member after … contact-sharing attempts', 'Messages with phone numbers, WhatsApp or other contact details are never sent. 1 = ban on the first attempt, 0 = only warn.'],
+  ['custom_coins_per_rupee', 'Own-amount top-up: coins per ₹1', 'Members can type any amount and get this many coins per rupee. 0 = hide the option. Keep it below your packs so packs stay better value.'],
+  ['custom_min_inr', 'Own-amount top-up: minimum (₹)', 'Smallest amount a member can type.'],
+  ['custom_max_inr', 'Own-amount top-up: maximum (₹)', 'Largest amount a member can type.'],
   ['free_trial_seconds', 'Free trial length (seconds)', "A new member's first call is free for this long. Billing starts after it; the host earns nothing during it."],
 ];
 export default function AdminSettings() {

@@ -344,11 +344,19 @@ export function buildApi(h) {
   // ================= config / ice =================
   const testPaymentsAllowed = () => !bokapgEnabled(env) && !razorpayEnabled(env) && env.ALLOW_TEST_PAYMENTS === 'true';
   // BokaPG wins when its token is set; otherwise Razorpay; otherwise local test mode or off.
+  // "Enter your own amount" top-up; null when the admin turned it off.
+  const customAmount = () => {
+    const rate = h.setting('custom_coins_per_rupee');
+    if (!(rate > 0)) return null;
+    const min = Math.max(1, h.setting('custom_min_inr') || 10);
+    return { coinsPerRupee: rate, min, max: Math.max(min, h.setting('custom_max_inr') || 10000) };
+  };
   const paymentMode = () => (bokapgEnabled(env) ? 'bokapg' : razorpayEnabled(env) ? 'razorpay' : testPaymentsAllowed() ? 'test' : 'off');
   app.get('/ice', auth(), R(async (c) => ({ iceServers: await iceServersFor(env, c.get('user').id) })));
   app.get('/config', R(async () => ({
     chatCost: h.setting('chat_cost'),
     packs: coinPacks(db),
+    customAmount: customAmount(),
     payments: paymentMode(),
     ...(await (async () => {
       const pv = await supabaseProviders(env);
@@ -609,7 +617,7 @@ export function buildApi(h) {
     for (const p of pendingBokapg(u.id)) await settleBokapg(p);
     return {
       coins: db.prepare('SELECT coins FROM users WHERE id = ?').get(u.id).coins,
-      packs: coinPacks(db),
+      packs: coinPacks(db), customAmount: customAmount(),
       transactions: db.prepare('SELECT * FROM transactions WHERE user_id = ? ORDER BY id DESC LIMIT 200').all(u.id),
     };
   }));
@@ -630,8 +638,16 @@ export function buildApi(h) {
   app.get('/offers', auth(), R(() => ({ now: new Date().toISOString(), offers: liveOffers().map(offerOut) })));
 
   app.post('/wallet/order', auth('user'), R(async (c) => {
-    const { packId, offerId } = parse(z.object({ packId: z.string().optional(), offerId: z.coerce.number().int().optional() }), await body(c));
+    const { packId, offerId, amount } = parse(z.object({ packId: z.string().optional(), offerId: z.coerce.number().int().optional(), amount: z.coerce.number().optional() }), await body(c));
     let pack = packId ? coinPacks(db).find((p) => p.id === packId) : null;
+    if (amount !== undefined && !packId && !offerId) {
+      const ca = customAmount();
+      if (!ca) throw bad('Custom amounts are not available');
+      if (!Number.isInteger(amount) || amount < ca.min || amount > ca.max) throw bad(`Enter a whole amount from ₹${ca.min} to ₹${ca.max}`);
+      const coins = Math.floor(amount * ca.coinsPerRupee);
+      if (coins < 1) throw bad('Amount is too small');
+      pack = { id: 'custom', coins, price: amount };
+    }
     if (offerId) {
       const o = liveOffers().find((x) => x.id === offerId);
       if (!o) throw bad('This offer has ended');
@@ -1268,7 +1284,7 @@ export function buildApi(h) {
       const n = Number(v);
       const ok = Number.isFinite(n) && n >= 0 && !(k === 'host_share_pct' && n > 100)
         && !(k === 'free_trial_enabled' && n > 1) && !(k === 'free_trial_seconds' && n > 600);
-      if (ok) db.prepare('UPDATE settings SET value = ? WHERE key = ?').run(String(k === 'coin_to_inr' ? n : Math.round(n)), k);
+      if (ok) db.prepare('UPDATE settings SET value = ? WHERE key = ?').run(String(k === 'coin_to_inr' || k === 'custom_coins_per_rupee' ? n : Math.round(n)), k);
     }
     return allSettings();
   }));

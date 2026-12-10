@@ -1036,3 +1036,4 @@ table.t .avatar { width: 34px; height: 34px; }
 .co-ph span { font-size: 12px; font-weight: 700; text-transform: uppercase; color: var(--text-2); }
 .co-pr .input { min-width: 0; padding-left: 10px; padding-right: 6px; }
 .co-pr .btn { width: 40px; padding: 0; height: 40px; }
+.custom-amount { margin-top: 14px; padding: 14px; border-radius: 16px; background: var(--surface); border: 1px solid var(--border, rgba(0,0,0,.08)); }

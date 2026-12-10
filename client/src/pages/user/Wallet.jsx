@@ -4,8 +4,9 @@ import { useAuth } from '../../lib/auth.jsx';
 import { useToast } from '../../lib/toast.jsx';
 import TopBar from '../../components/TopBar.jsx';
 import Coins from '../../components/Coins.jsx';
-import { buyPack } from '../../lib/razorpay.js';
+import { buyPack, buyAmount } from '../../lib/razorpay.js';
 import Icon from '../../components/Icon.jsx';
+import CustomAmount from '../../components/CustomAmount.jsx';
 import PackList from '../../components/PackList.jsx';
 import { useSearchParams } from 'react-router-dom';
 import { CAN_BUY_COINS } from '../../lib/platform.js';
@@ -36,7 +37,7 @@ export default function Wallet() {
   const buy = async (p) => {
     setBuying(p.id);
     try {
-      const coins = await buyPack(p.id);
+      const coins = await (p.id === 'custom' ? buyAmount(p.amount) : buyPack(p.id));
       if (coins !== null) { setUser((u) => ({ ...u, coins })); toast(`+${p.coins} coins added`, 'success'); }
     }
     catch (e) { toast(e.message, 'error'); } finally { setBuying(null); }
@@ -57,6 +58,7 @@ export default function Wallet() {
           {cfg.payments === 'off' && <div className="test-banner">Buying coins is temporarily unavailable.</div>}
           <div className="section-title">Add coins</div>
           <PackList packs={w?.packs || cfg.packs || []} onBuy={buy} buying={buying} disabled={cfg.payments === 'off'} />
+          <CustomAmount cfg={w?.customAmount ?? cfg.customAmount} onBuy={buy} buying={buying} disabled={cfg.payments === 'off'} />
         </>}
         <div className="section-title">Every coin, accounted for</div>
         <div className="filters">

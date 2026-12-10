@@ -3,9 +3,10 @@ import { api } from './api.js';
 import { useAuth } from './auth.jsx';
 import { useCall } from './call.jsx';
 import { useToast } from './toast.jsx';
-import { buyPack } from './razorpay.js';
+import { buyPack, buyAmount } from './razorpay.js';
 import { CAN_BUY_COINS } from './platform.js';
 import Sheet from '../components/Sheet.jsx';
+import CustomAmount from '../components/CustomAmount.jsx';
 import PackList from '../components/PackList.jsx';
 import Avatar from '../components/Avatar.jsx';
 import Coins from '../components/Coins.jsx';
@@ -32,7 +33,7 @@ export function RechargeProvider({ children }) {
   const buy = async (p) => {
     setBuying(p.id);
     try {
-      const coins = await buyPack(p.id);
+      const coins = await (p.id === 'custom' ? buyAmount(p.amount) : buyPack(p.id));
       if (coins === null) return;
       setUser((u) => ({ ...u, coins }));
       toast(`+${p.coins} coins added`, 'success');
@@ -56,7 +57,10 @@ export function RechargeProvider({ children }) {
           {!CAN_BUY_COINS ? <p className="faint" style={{ textAlign: 'center' }}>{"Coins can't be bought in this app yet."}</p> : <>
             {cfg?.payments === 'test' && <div className="test-banner">Test mode: packs are credited instantly without payment.</div>}
             {cfg?.payments === 'off' && <div className="test-banner">Buying coins is temporarily unavailable.</div>}
-            {!cfg ? <div className="spinner" /> : <PackList packs={cfg.packs} onBuy={buy} buying={buying} disabled={cfg.payments === 'off'} />}
+            {!cfg ? <div className="spinner" /> : <>
+              <PackList packs={cfg.packs} onBuy={buy} buying={buying} disabled={cfg.payments === 'off'} />
+              <CustomAmount cfg={cfg.customAmount} onBuy={buy} buying={buying} disabled={cfg.payments === 'off'} />
+            </>}
           </>}
         </Sheet>
       )}

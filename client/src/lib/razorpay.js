@@ -17,6 +17,8 @@ function loadCheckout() {
 
 /** Resolves with the new coin balance, or null if the user closed the payment window. */
 export const buyPack = (packId) => checkout({ packId });
+/** Top up with an amount the member typed (rupees). */
+export const buyAmount = (amount) => checkout({ amount });
 /** Buy a limited-time coin offer set by the admin. */
 export const buyOffer = (offerId) => checkout({ offerId });
 

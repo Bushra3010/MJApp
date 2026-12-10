@@ -293,6 +293,9 @@ export const DEFAULT_SETTINGS = {
   chat_max_chars: '10',     // longest chat message, in characters (0 = no limit)
   contact_block_after: '1',  // a host or member is banned automatically after this many contact-sharing attempts (0 = never)
   require_host_verification: '1', // hosts must pass ID + gender verification before going online
+  custom_coins_per_rupee: '3', // "enter your own amount" top-up: coins per ₹1 (0 = option hidden)
+  custom_min_inr: '10',      // smallest own-amount top-up, in rupees
+  custom_max_inr: '10000',   // largest own-amount top-up, in rupees
 };
 
 /** Host profile as the host (or the public) may see it: bank account number masked. */

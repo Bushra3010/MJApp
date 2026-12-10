@@ -115,6 +115,19 @@ try {
   chk = (await req('/wallet/bokapg/check', { method: 'POST', body: { orderId: o4.orderId }, token: U.token })).body;
   assert.equal(chk.status, 'failed'); assert.equal(chk.coins, start + pack.coins); ok('timed-out payment is reported as failed');
 
+  // Own amount: coins follow the admin rate; out-of-range amounts are refused.
+  const cfg = (await req('/config')).body;
+  assert.ok(cfg.customAmount?.coinsPerRupee > 0, 'config offers a custom amount');
+  const bad = await req('/wallet/order', { method: 'POST', body: { amount: cfg.customAmount.min - 1 }, token: U2.token });
+  assert.equal(bad.status, 400);
+  const o5 = (await req('/wallet/order', { method: 'POST', body: { amount: 150 }, token: U2.token })).body;
+  assert.equal(o5.mode, 'bokapg'); assert.equal(o5.coins, Math.floor(150 * cfg.customAmount.coinsPerRupee));
+  const lastCreate = calls.filter((c) => c.url === '/api/transactions/create').at(-1);
+  assert.equal(lastCreate.body.amount, 150);
+  assert.ok(lastCreate.body.user_email && lastCreate.body.user_mobile, 'email and mobile always sent');
+  txns.get(o5.orderId.slice(3)).status = 'completed';
+  assert.equal(await coinsOf(U2.token), u2Start + 2 * pack.coins + o5.coins); ok('own-amount top-up credits coins at the admin rate');
+
   console.log('\nALL PASSED');
 } catch (e) {
   console.error('FAILED:', e); console.error(out.slice(-3000)); process.exitCode = 1;
