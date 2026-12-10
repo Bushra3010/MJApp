@@ -20,6 +20,65 @@ export const verifyCheckoutSignature = async (env, orderId, paymentId, signature
 export const verifyWebhookSignature = async (env, raw, signature) =>
   Boolean(env.RAZORPAY_WEBHOOK_SECRET && signature) && safeEqual(await hmacHex(env.RAZORPAY_WEBHOOK_SECRET, raw), signature);
 
+// ---------- BokaPG (UPI QR collection service; docs in its dashboard → APIs Documentation) ----------
+// Not a licensed gateway: no sandbox, unsigned webhooks, no UTR. A payment counts only when the
+// authenticated status API says "completed" for the transaction we created, at the exact amount.
+export const bokapgEnabled = (env) => Boolean(env.BOKAPG_API_TOKEN);
+const bokapgBase = (env) => (env.BOKAPG_API_BASE || 'https://payfromupi.com/api').replace(/\/+$/, '');
+const bokapgHosts = (env) => (env.BOKAPG_CHECKOUT_HOSTS || 'bokapg.com').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+
+async function bokapgPost(env, path, payload) {
+  const res = await fetch(`${bokapgBase(env)}${path}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', accept: 'application/json', authorization: `Bearer ${env.BOKAPG_API_TOKEN}` },
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json().catch(() => null);
+  return { ok: res.ok, data };
+}
+
+/** Creates a BokaPG transaction. Returns { txnId, paymentLink }. */
+export async function createBokapgTransaction(env, { amountRupees, name, email, mobile, redirectUrl }) {
+  const payload = { type: env.BOKAPG_TRANSACTION_TYPE || 'any', user_name: name || 'Customer', amount: amountRupees, redirect_url: redirectUrl };
+  if (email) payload.user_email = email;
+  if (mobile) payload.user_mobile = mobile;
+  let r;
+  try { r = await bokapgPost(env, '/transactions/create', payload); } catch { r = { ok: false, data: null }; }
+  const link = r.data?.data?.paymentLink;
+  const txn = r.data?.data?.txnId;
+  const txnId = typeof txn === 'number' || (typeof txn === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(txn)) ? String(txn) : null;
+  if (!r.ok || r.data?.success !== true || typeof link !== 'string' || !txnId) {
+    console.error('BokaPG create failed', r.data?.message || 'no message');
+    throw Object.assign(new Error('Could not start payment. Please try again.'), { status: 502 });
+  }
+  let url;
+  try { url = new URL(link); } catch { url = null; }
+  if (!url || url.protocol !== 'https:' || !bokapgHosts(env).includes(url.hostname.toLowerCase())) {
+    console.error('BokaPG returned a payment link on an unexpected host', url?.hostname);
+    throw Object.assign(new Error('Could not start payment. Please try again.'), { status: 502 });
+  }
+  return { txnId, paymentLink: url.toString() };
+}
+
+/**
+ * Asks BokaPG for a transaction's status.
+ * Returns { state: 'paid' | 'failed' | 'pending', amountPaise?, reason? }. Never throws.
+ */
+export async function bokapgStatus(env, txnId) {
+  let r;
+  try { r = await bokapgPost(env, '/check-payment-status', { txn_id: txnId }); } catch { return { state: 'pending', reason: 'request failed' }; }
+  const t = r.data?.data?.transaction;
+  if (!r.ok || r.data?.success !== true || !t || typeof t !== 'object') return { state: 'pending', reason: 'bad response' };
+  const echoed = t.txn_id ?? t.txnId;
+  if (echoed !== undefined && echoed !== null && String(echoed) !== String(txnId)) return { state: 'pending', reason: 'transaction mismatch' };
+  const status = String(t.status || '').toLowerCase();
+  if (status === 'timeout' || status === 'error') return { state: 'failed', reason: status };
+  if (status !== 'completed') return { state: 'pending', reason: status || 'unknown' };
+  const amount = Number(String(t.amount ?? '').replace(/,/g, ''));
+  if (!Number.isFinite(amount) || amount <= 0) return { state: 'pending', reason: 'bad amount' };
+  return { state: 'paid', amountPaise: Math.round(amount * 100) };
+}
+
 // ---------- Email via Resend (https://resend.com/docs/api-reference/emails/send-email) ----------
 export async function sendEmail(env, { to, subject, html, text }) {
   if (!env.RESEND_API_KEY) {

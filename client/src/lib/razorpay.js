@@ -1,5 +1,6 @@
-// Razorpay Standard Checkout (https://razorpay.com/docs/payments/payment-gateway/web-integration/standard/)
+// Coin checkout: BokaPG (redirect) or Razorpay Standard Checkout (https://razorpay.com/docs/payments/payment-gateway/web-integration/standard/)
 import { api } from './api.js';
+import { rememberBokapg } from './bokapg.js';
 
 let loading;
 function loadCheckout() {
@@ -22,6 +23,12 @@ export const buyOffer = (offerId) => checkout({ offerId });
 async function checkout(what) {
   const order = await api('/wallet/order', { method: 'POST', body: what });
   if (order.mode === 'test') return order.coins;
+  if (order.mode === 'bokapg') {
+    // Pay on BokaPG's page; it sends the user back to /wallet?bkpay=1, where useBokapgReturn() confirms it.
+    rememberBokapg(order);
+    window.location.assign(order.paymentLink);
+    return new Promise(() => {}); // the page is navigating away
+  }
   await loadCheckout();
   return new Promise((resolve, reject) => {
     const rzp = new window.Razorpay({

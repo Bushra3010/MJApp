@@ -9,6 +9,7 @@ import Icon from '../../components/Icon.jsx';
 import PackList from '../../components/PackList.jsx';
 import { useSearchParams } from 'react-router-dom';
 import { CAN_BUY_COINS } from '../../lib/platform.js';
+import { useBokapgReturn } from '../../lib/bokapg.js';
 
 const KIND = { payout_reversed: 'Payout returned', purchase: 'Bought coins', bonus: 'Bonus', call: 'Call', chat: 'Chat', gift: 'Gift', admin_credit: 'Added by support', admin_debit: 'Adjusted by support' };
 
@@ -22,6 +23,14 @@ export default function Wallet() {
   const f = params.get('f') || 'all';
   const txns = (w?.transactions || []).filter((t) => f === 'all' || (f === 'topup' ? t.amount > 0 : t.amount < 0));
   const load = () => api('/wallet').then(setW);
+  const [confirming, setConfirming] = useState(false);
+  useBokapgReturn({
+    onChecking: () => setConfirming(true),
+    onPaid: (coins, added) => { setConfirming(false); setUser((u) => ({ ...u, coins })); toast(`+${added} coins added`, 'success'); },
+    onFailed: () => { setConfirming(false); toast('Payment failed or expired. If money was debited, contact support with your UPI reference.', 'error'); },
+    onWaiting: () => { setConfirming(false); toast("Payment not confirmed yet. If money was debited, coins will be added automatically once it's confirmed.", 'info'); },
+  });
+  useEffect(() => { if (params.get('bkpay')) setParams((p) => { p.delete('bkpay'); return p; }, { replace: true }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { load(); api('/config').then(setCfg); }, [user.coins]);
 
   const buy = async (p) => {
@@ -43,7 +52,8 @@ export default function Wallet() {
           <div style={{ fontWeight: 700, opacity: .9, fontSize: 13 }}>Use coins for calls, chats and gifts</div>
         </div>
         {CAN_BUY_COINS && <>
-          {cfg.payments === 'test' && <div className="test-banner">Test mode: packs are credited instantly without payment. Add your Razorpay keys to take real payments.</div>}
+          {confirming && <div className="test-banner">Confirming your payment… keep this page open.</div>}
+          {cfg.payments === 'test' && <div className="test-banner">Test mode: packs are credited instantly without payment. Add your payment keys to take real payments.</div>}
           {cfg.payments === 'off' && <div className="test-banner">Buying coins is temporarily unavailable.</div>}
           <div className="section-title">Add coins</div>
           <PackList packs={w?.packs || cfg.packs || []} onBuy={buy} buying={buying} disabled={cfg.payments === 'off'} />

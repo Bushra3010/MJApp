@@ -9,7 +9,8 @@
     "deploy": "npm --prefix worker run deploy",
     "test": "node tests/e2e.test.mjs",
     "e2e": "playwright test",
-    "test:admin": "node tests/admin-revoke.test.mjs"
+    "test:admin": "node tests/admin-revoke.test.mjs",
+    "test:bokapg": "node tests/bokapg.test.mjs"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.13.0",

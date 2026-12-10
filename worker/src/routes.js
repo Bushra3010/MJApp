@@ -10,6 +10,7 @@ import { ensureLevel, applyRate, levelsTable, saveLevelsTable, tierOf, weekOf, d
 import { findContact, CONTACT_ERROR } from './safety.js';
 import {
   razorpayEnabled, createRazorpayOrder, verifyCheckoutSignature, verifyWebhookSignature, sendEmail, iceServersFor,
+  bokapgEnabled, createBokapgTransaction, bokapgStatus,
 } from './services.js';
 import { appOf, cookieName } from './hub.js';
 
@@ -341,12 +342,14 @@ export function buildApi(h) {
   }));
 
   // ================= config / ice =================
-  const testPaymentsAllowed = () => !razorpayEnabled(env) && env.ALLOW_TEST_PAYMENTS === 'true';
+  const testPaymentsAllowed = () => !bokapgEnabled(env) && !razorpayEnabled(env) && env.ALLOW_TEST_PAYMENTS === 'true';
+  // BokaPG wins when its token is set; otherwise Razorpay; otherwise local test mode or off.
+  const paymentMode = () => (bokapgEnabled(env) ? 'bokapg' : razorpayEnabled(env) ? 'razorpay' : testPaymentsAllowed() ? 'test' : 'off');
   app.get('/ice', auth(), R(async (c) => ({ iceServers: await iceServersFor(env, c.get('user').id) })));
   app.get('/config', R(async () => ({
     chatCost: h.setting('chat_cost'),
     packs: coinPacks(db),
-    payments: razorpayEnabled(env) ? 'razorpay' : testPaymentsAllowed() ? 'test' : 'off',
+    payments: paymentMode(),
     ...(await (async () => {
       const pv = await supabaseProviders(env);
       const on = pv.google || pv.phone;
@@ -580,8 +583,30 @@ export function buildApi(h) {
     return { coins, payment: p };
   });
 
-  app.get('/wallet', auth(), R((c) => {
+  // ---- BokaPG: only the authenticated status API can credit coins ----
+  const settleBokapg = async (p) => {
+    if (!p || p.provider !== 'bokapg' || p.status !== 'created' || !bokapgEnabled(env)) return { status: p?.status || 'missing' };
+    const txnId = p.order_id.slice(3); // order_id = "bk_<BokaPG txnId>"
+    const st = await bokapgStatus(env, txnId);
+    if (st.state === 'paid') {
+      if (st.amountPaise !== p.amount_paise) {
+        console.error('BokaPG amount mismatch', p.order_id, st.amountPaise, p.amount_paise);
+        return { status: 'created' };
+      }
+      const out = fulfil(p.order_id, `bokapg:${txnId}`);
+      if (out?.coins !== undefined) h.emitTo(p.user_id, 'wallet:balance', { coins: out.coins });
+      return { status: 'paid' };
+    }
+    // A "timeout" can still turn into a late payment, so the row stays open; the app just stops waiting.
+    return { status: st.state === 'failed' ? 'failed' : 'created' };
+  };
+  const pendingBokapg = (userId) => db.prepare(`SELECT * FROM payments WHERE user_id = ? AND provider = 'bokapg' AND status = 'created'
+    AND created_at > datetime('now', '-1 day') ORDER BY id DESC LIMIT 3`).all(userId);
+
+  app.get('/wallet', auth(), R(async (c) => {
     const u = c.get('user');
+    // Catch payments whose webhook or return page never arrived.
+    for (const p of pendingBokapg(u.id)) await settleBokapg(p);
     return {
       coins: db.prepare('SELECT coins FROM users WHERE id = ?').get(u.id).coins,
       packs: coinPacks(db),
@@ -614,6 +639,16 @@ export function buildApi(h) {
     }
     if (!pack) throw bad('Pick a coin pack');
     const u = c.get('user');
+    if (bokapgEnabled(env)) {
+      const origin = new URL(c.req.url).origin;
+      const me = fresh(u.id);
+      const { txnId, paymentLink } = await createBokapgTransaction(env, {
+        amountRupees: pack.price, name: me.name, email: me.email, mobile: me.phone, redirectUrl: `${origin}/wallet?bkpay=1`,
+      });
+      const orderId = `bk_${txnId}`;
+      db.prepare("INSERT INTO payments (user_id, pack_id, coins, amount_paise, provider, order_id) VALUES (?,?,?,?, 'bokapg', ?)").run(u.id, pack.id, pack.coins, pack.price * 100, orderId);
+      return { mode: 'bokapg', orderId, paymentLink, amount: pack.price * 100, coins: pack.coins };
+    }
     if (!razorpayEnabled(env)) {
       if (!testPaymentsAllowed()) throw bad('Payments are not set up yet', 503);
       const orderId = `test_${Date.now()}_${u.id}`;
@@ -635,6 +670,26 @@ export function buildApi(h) {
     h.emitTo(u.id, 'wallet:balance', { coins });
     return { ok: true, coins, already: !!out?.already };
   }));
+
+  app.post('/wallet/bokapg/check', auth('user'), R(async (c) => {
+    const { orderId } = parse(z.object({ orderId: z.string().max(80) }), await body(c));
+    const u = c.get('user');
+    const p = db.prepare("SELECT * FROM payments WHERE order_id = ? AND user_id = ? AND provider = 'bokapg'").get(orderId, u.id);
+    if (!p) throw bad('Order not found', 404);
+    const { status } = await settleBokapg(p);
+    return { status, coins: db.prepare('SELECT coins FROM users WHERE id = ?').get(u.id).coins };
+  }));
+
+  // BokaPG webhooks are unsigned: the body only says which payment to re-check with the status API.
+  app.post('/webhooks/bokapg', async (c) => {
+    const evt = await body(c);
+    const txn = evt?.txn_id ?? evt?.txnId;
+    if ((typeof txn === 'number' || typeof txn === 'string') && /^[A-Za-z0-9_-]{1,64}$/.test(String(txn))) {
+      const p = db.prepare("SELECT * FROM payments WHERE order_id = ? AND provider = 'bokapg'").get(`bk_${txn}`);
+      try { await settleBokapg(p); } catch (e) { console.error('BokaPG webhook check failed', e); }
+    }
+    return c.json({ ok: true });
+  });
 
   app.post('/webhooks/razorpay', async (c) => {
     const raw = await c.req.text();
@@ -875,8 +930,8 @@ export function buildApi(h) {
     minutesToday: Math.round(one("SELECT COALESCE(SUM(seconds),0) s FROM calls WHERE date(created_at) = date('now')").s / 60),
     coinsSpentToday: -one("SELECT COALESCE(SUM(amount),0) v FROM transactions WHERE amount < 0 AND kind IN ('call','chat','gift') AND date(created_at) = date('now')").v,
     coinsSoldTotal: one("SELECT COALESCE(SUM(amount),0) v FROM transactions WHERE kind = 'purchase'").v,
-    revenueToday: one("SELECT COALESCE(SUM(amount_paise),0) v FROM payments WHERE status='paid' AND provider='razorpay' AND date(paid_at)=date('now')").v / 100,
-    revenueTotal: one("SELECT COALESCE(SUM(amount_paise),0) v FROM payments WHERE status='paid' AND provider='razorpay'").v / 100,
+    revenueToday: one("SELECT COALESCE(SUM(amount_paise),0) v FROM payments WHERE status='paid' AND provider IN ('razorpay','bokapg') AND date(paid_at)=date('now')").v / 100,
+    revenueTotal: one("SELECT COALESCE(SUM(amount_paise),0) v FROM payments WHERE status='paid' AND provider IN ('razorpay','bokapg')").v / 100,
     openReports: one("SELECT COUNT(*) n FROM reports WHERE status = 'open'").n,
     pendingPayouts: one("SELECT COUNT(*) n FROM payouts WHERE status = 'pending'").n,
     messagesToday: one("SELECT COUNT(*) n FROM messages WHERE date(created_at) = date('now')").n,

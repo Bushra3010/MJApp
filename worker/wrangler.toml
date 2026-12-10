@@ -32,6 +32,7 @@ VAPID_SUBJECT = "mailto:milojulooo@gmail.com"
 #   JWT_SECRET               48+ random chars (required)
 #   ADMIN_EMAILS             your email: signing up/in with it makes you admin
 #   RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET / RAZORPAY_WEBHOOK_SECRET
+#   BOKAPG_API_TOKEN         (coin payments through BokaPG; takes priority over Razorpay)
 #   RESEND_API_KEY
 #   TURN_KEY_ID / TURN_KEY_API_TOKEN      (Cloudflare Realtime → TURN)
 #   ANDROID_SHA256_FINGERPRINT            (optional, Play Store TWA)

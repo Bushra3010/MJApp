@@ -1,0 +1,121 @@
+// BokaPG coin purchases against the Worker in `wrangler dev`, with a mock BokaPG API.
+// Run: npm run test:bokapg
+import { spawn } from 'node:child_process';
+import http from 'node:http';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import assert from 'node:assert/strict';
+
+const PORT = 8797, base = `http://localhost:${PORT}`;
+const TOKEN = '258|test_token';
+
+// --- mock BokaPG API ---
+let seq = 202412100000000;
+const txns = new Map(); // txnId -> { amount, status, redirect_url }
+const calls = [];
+const mock = http.createServer((req, res) => {
+  let b = ''; req.on('data', (d) => { b += d; }); req.on('end', () => {
+    const send = (code, o) => res.writeHead(code, { 'content-type': 'application/json' }).end(JSON.stringify(o));
+    if (req.headers.authorization !== `Bearer ${TOKEN}`) return send(401, { success: false, message: 'Unauthenticated.', data: null });
+    const j = JSON.parse(b || '{}');
+    calls.push({ url: req.url, body: j });
+    if (req.url === '/api/transactions/create') {
+      const id = ++seq;
+      txns.set(String(id), { amount: j.amount, status: 'ongoing', redirect_url: j.redirect_url });
+      return send(200, { success: true, message: 'Transaction created successfull.', data: { paymentLink: `https://bokapg.com/pay/${id}`, txnId: id } });
+    }
+    if (req.url === '/api/check-payment-status') {
+      const t = txns.get(String(j.txn_id));
+      if (!t) return send(404, 'Transaction not found.');
+      return send(200, { success: true, message: 'Transaction get successfully!', data: { transaction: {
+        id: 1, user_name: 'x', amount: Number(t.amount).toFixed(2), redirect_url: t.redirect_url, upi_id: 'shop@okaxis', tax: '3.00', status: t.status,
+        created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+      } } });
+    }
+    return send(404, {});
+  });
+}).listen(4557);
+
+const vars = {
+  JWT_SECRET: 'test-secret-0123456789abcdef0123456789abcdef', ADMIN_EMAILS: 'boss@test.io', DISABLE_RATE_LIMIT: 'true', TRUST_APP_HEADER: 'true',
+  BOKAPG_API_TOKEN: TOKEN, BOKAPG_API_BASE: 'http://localhost:4557/api',
+  // Razorpay keys are also set: BokaPG must still be the one used.
+  RAZORPAY_KEY_ID: 'rzp_test_dummy', RAZORPAY_KEY_SECRET: 'secret_dummy',
+};
+const srv = spawn('npx', ['wrangler', 'dev', '--port', String(PORT), '--persist-to', mkdtempSync(path.join(tmpdir(), 'mj-bk-')), '--log-level', 'log',
+  ...Object.entries(vars).flatMap(([k, v]) => ['--var', `${k}:${v}`])], { cwd: 'worker', stdio: ['ignore', 'pipe', 'pipe'] });
+let out = ''; srv.stdout.on('data', (d) => { out += d; }); srv.stderr.on('data', (d) => { out += d; });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+for (let i = 0; i < 60 && !(await fetch(base + '/api/health').then((r) => r.ok).catch(() => false)); i++) await sleep(500);
+
+const req = async (p, { method = 'GET', body, token } = {}) => {
+  const r = await fetch(base + '/api' + p, { method, headers: { 'content-type': 'application/json', 'x-mj-app': 'user', ...(token && { authorization: `Bearer ${token}` }) }, body: body && JSON.stringify(body) });
+  return { status: r.status, body: await r.json().catch(() => ({})) };
+};
+const signup = async () => (await req('/auth/register', { method: 'POST', body: { name: 'Buyer', email: `b${Date.now()}${Math.random()}@x.io`, password: 'secret123', birthDate: '1995-05-05', acceptTerms: true } })).body;
+const coinsOf = async (t) => (await req('/wallet', { token: t })).body.coins;
+const ok = (m) => console.log('✓', m);
+
+try {
+  assert.equal((await req('/config')).body.payments, 'bokapg'); ok('config reports BokaPG when its token is set (even with Razorpay keys)');
+
+  const U = await signup();
+  const start = await coinsOf(U.token);
+  const pack = (await req('/config')).body.packs[0];
+
+  const order = (await req('/wallet/order', { method: 'POST', body: { packId: pack.id }, token: U.token })).body;
+  assert.equal(order.mode, 'bokapg');
+  assert.match(order.paymentLink, /^https:\/\/bokapg\.com\/pay\/\d+$/);
+  assert.match(order.orderId, /^bk_\d+$/);
+  const created = calls.find((c) => c.url === '/api/transactions/create');
+  assert.equal(created.body.amount, pack.price);
+  assert.equal(created.body.redirect_url, `${base}/wallet?bkpay=1`);
+  ok('order creates a BokaPG transaction for the pack price with a return link to the wallet');
+
+  const txnId = order.orderId.slice(3);
+  let chk = (await req('/wallet/bokapg/check', { method: 'POST', body: { orderId: order.orderId }, token: U.token })).body;
+  assert.equal(chk.status, 'created'); assert.equal(chk.coins, start); ok('ongoing payment adds nothing');
+
+  // Forged webhook claiming success is ignored while BokaPG still says ongoing.
+  await req('/webhooks/bokapg', { method: 'POST', body: { txn_id: Number(txnId), status: 'completed', amount: pack.price } });
+  assert.equal(await coinsOf(U.token), start); ok('unsigned webhook cannot credit coins on its own');
+
+  // Someone else cannot check this order.
+  const U2 = await signup();
+  assert.equal((await req('/wallet/bokapg/check', { method: 'POST', body: { orderId: order.orderId }, token: U2.token })).status, 404); ok("can't check someone else's order");
+
+  // Wrong amount reported -> still not paid.
+  txns.get(txnId).status = 'completed'; const realAmount = txns.get(txnId).amount; txns.get(txnId).amount = 1;
+  chk = (await req('/wallet/bokapg/check', { method: 'POST', body: { orderId: order.orderId }, token: U.token })).body;
+  assert.equal(chk.status, 'created'); assert.equal(chk.coins, start); ok('amount mismatch is never credited');
+
+  // Completed at the right amount -> credited exactly once (check + webhook + wallet reconcile).
+  txns.get(txnId).amount = realAmount;
+  chk = (await req('/wallet/bokapg/check', { method: 'POST', body: { orderId: order.orderId }, token: U.token })).body;
+  assert.equal(chk.status, 'paid'); assert.equal(chk.coins, start + pack.coins);
+  await req('/webhooks/bokapg', { method: 'POST', body: { txn_id: txnId } });
+  assert.equal(await coinsOf(U.token), start + pack.coins); ok('completed payment credits the pack exactly once');
+
+  // Webhook alone (user closed the browser) credits after BokaPG confirms.
+  const o2 = (await req('/wallet/order', { method: 'POST', body: { packId: pack.id }, token: U2.token })).body;
+  const u2Start = await coinsOf(U2.token);
+  txns.get(o2.orderId.slice(3)).status = 'completed';
+  await req('/webhooks/bokapg', { method: 'POST', body: { txn_id: o2.orderId.slice(3) } });
+  assert.equal(await coinsOf(U2.token), u2Start + pack.coins); ok('webhook triggers the status check and credits when confirmed');
+
+  // No webhook, no return: opening the wallet catches up.
+  const o3 = (await req('/wallet/order', { method: 'POST', body: { packId: pack.id }, token: U2.token })).body;
+  txns.get(o3.orderId.slice(3)).status = 'completed';
+  assert.equal(await coinsOf(U2.token), u2Start + 2 * pack.coins); ok('opening the wallet settles a confirmed payment');
+
+  // Timed-out payment reports failed and adds nothing.
+  const o4 = (await req('/wallet/order', { method: 'POST', body: { packId: pack.id }, token: U.token })).body;
+  txns.get(o4.orderId.slice(3)).status = 'timeout';
+  chk = (await req('/wallet/bokapg/check', { method: 'POST', body: { orderId: o4.orderId }, token: U.token })).body;
+  assert.equal(chk.status, 'failed'); assert.equal(chk.coins, start + pack.coins); ok('timed-out payment is reported as failed');
+
+  console.log('\nALL PASSED');
+} catch (e) {
+  console.error('FAILED:', e); console.error(out.slice(-3000)); process.exitCode = 1;
+} finally { srv.kill(); mock.close(); setTimeout(() => process.exit(), 300); }

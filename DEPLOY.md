@@ -56,6 +56,18 @@ Without TURN, calls connect on most Wi‑Fi but often fail on mobile data.
 
 Until keys are set, buying coins shows "temporarily unavailable" (test-mode coins are only allowed locally).
 
+## Payments (BokaPG)
+When `BOKAPG_API_TOKEN` is set, coin purchases go through BokaPG instead of Razorpay.
+1. In BokaPG: connect your UPI account (**Connect Merchant**) and recharge the fee wallet.
+2. Copy the token from BokaPG → **APIs Documentation → API Authentication key** (only the token, without `Bearer`):
+   ```bash
+   npx wrangler secret put BOKAPG_API_TOKEN
+   ```
+3. In BokaPG → APIs Documentation → **Update Your Web Hook URL**: `https://YOUR-APP-ADDRESS/api/webhooks/bokapg` (the friends app address).
+4. Buy the smallest coin pack with a real UPI payment and check the coins arrive and the money reaches your account.
+
+How it confirms payments: the app sends the member to BokaPG's payment page, and BokaPG sends them back to `/wallet`. Coins are added only when BokaPG's status API says `completed` at the exact pack price. BokaPG webhooks are unsigned, so they only trigger that status check. If a member closes the page, the webhook, or opening the wallet again, settles it. Optional vars: `BOKAPG_API_BASE` (default `https://payfromupi.com/api`), `BOKAPG_CHECKOUT_HOSTS` (allowed payment-page hosts, default `bokapg.com`), `BOKAPG_TRANSACTION_TYPE` (default `any`). To switch back to Razorpay, delete the secret: `npx wrangler secret delete BOKAPG_API_TOKEN`.
+
 ## Email (password reset)
 Create a Resend account, verify your domain, then `npx wrangler secret put RESEND_API_KEY` and set `EMAIL_FROM` in `worker/wrangler.toml`.
 
