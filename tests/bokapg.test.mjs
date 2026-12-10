@@ -23,7 +23,7 @@ const mock = http.createServer((req, res) => {
     if (req.url === '/api/transactions/create') {
       const id = ++seq;
       txns.set(String(id), { amount: j.amount, status: 'ongoing', redirect_url: j.redirect_url });
-      return send(200, { success: true, message: 'Transaction created successfull.', data: { paymentLink: `https://bokapg.com/pay/${id}`, txnId: id } });
+      return send(200, { success: true, message: 'Transaction created successfull.', data: { paymentLink: `https://bokapg.com/pay/${id}`, queryUrl: `upi://pay?pa=shop@paytm&pn=Shop Name&am=${j.amount}&tn=${id}&tr=${id}`, txnId: id } });
     }
     if (req.url === '/api/check-payment-status') {
       const t = txns.get(String(j.txn_id));
@@ -71,6 +71,7 @@ try {
   const created = calls.find((c) => c.url === '/api/transactions/create');
   assert.equal(created.body.amount, pack.price);
   assert.equal(created.body.redirect_url, `${base}/wallet?bkpay=1`);
+  assert.equal(order.upiUrl, `upi://pay?pa=shop@paytm&pn=Shop%20Name&am=${pack.price}&tn=${order.orderId.slice(3)}&tr=${order.orderId.slice(3)}&cu=INR`, 'order carries the UPI app link');
   ok('order creates a BokaPG transaction for the pack price with a return link to the wallet');
 
   const txnId = order.orderId.slice(3);

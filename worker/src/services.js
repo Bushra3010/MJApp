@@ -68,7 +68,19 @@ export async function createBokapgTransaction(env, { amountRupees, name, email, 
     console.error('BokaPG returned a payment link on an unexpected host', url?.hostname);
     throw Object.assign(new Error('Could not start payment. Please try again.'), { status: 502 });
   }
-  return { txnId, paymentLink: url.toString() };
+  return { txnId, paymentLink: url.toString(), upiUrl: bokapgUpiUrl(r.data?.data, amountRupees) };
+}
+
+// BokaPG also returns a upi://pay link (queryUrl) for the same payment, so members can open PhonePe,
+// Paytm, Google Pay etc. directly. Used only if it is a plain UPI link for exactly this amount.
+function bokapgUpiUrl(d, amountRupees) {
+  const raw = d?.queryUrl || d?.qyeryUrl;
+  if (typeof raw !== 'string' || !raw.startsWith('upi://pay?') || raw.length > 600) return null;
+  const q = new URLSearchParams(raw.slice('upi://pay?'.length));
+  if (!/^[\w.-]{2,}@[\w.-]{2,}$/.test(q.get('pa') || '') || Number(q.get('am')) !== Number(amountRupees)) return null;
+  // Keep BokaPG's own encoding (some UPI apps reject an escaped @ in pa); only spaces need escaping.
+  const url = raw.replace(/ /g, '%20');
+  return q.has('cu') ? url : `${url}&cu=INR`;
 }
 
 /**

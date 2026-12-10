@@ -25,6 +25,11 @@ export const buyOffer = (offerId) => checkout({ offerId });
 async function checkout(what) {
   const order = await api('/wallet/order', { method: 'POST', body: what });
   if (order.mode === 'test') return order.coins;
+  if (order.mode === 'bokapg' && order.upiUrl) {
+    // Choose PhonePe / Paytm / Google Pay / any UPI app (components/UpiPaySheet.jsx); QR page as fallback.
+    rememberBokapg(order);
+    return new Promise((resolve, reject) => window.dispatchEvent(new CustomEvent('mj:upi-pay', { detail: { order, resolve, reject } })));
+  }
   if (order.mode === 'bokapg') {
     // Pay on BokaPG's page; it sends the user back to /wallet?bkpay=1, where useBokapgReturn() confirms it.
     rememberBokapg(order);

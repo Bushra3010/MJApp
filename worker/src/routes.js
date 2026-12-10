@@ -658,12 +658,12 @@ export function buildApi(h) {
     if (bokapgEnabled(env)) {
       const origin = new URL(c.req.url).origin;
       const me = fresh(u.id);
-      const { txnId, paymentLink } = await createBokapgTransaction(env, {
+      const { txnId, paymentLink, upiUrl } = await createBokapgTransaction(env, {
         amountRupees: pack.price, name: me.name, email: me.email, mobile: me.phone, redirectUrl: `${origin}/wallet?bkpay=1`,
       });
       const orderId = `bk_${txnId}`;
       db.prepare("INSERT INTO payments (user_id, pack_id, coins, amount_paise, provider, order_id) VALUES (?,?,?,?, 'bokapg', ?)").run(u.id, pack.id, pack.coins, pack.price * 100, orderId);
-      return { mode: 'bokapg', orderId, paymentLink, amount: pack.price * 100, coins: pack.coins };
+      return { mode: 'bokapg', orderId, paymentLink, upiUrl, amount: pack.price * 100, coins: pack.coins };
     }
     if (!razorpayEnabled(env)) {
       if (!testPaymentsAllowed()) throw bad('Payments are not set up yet', 503);

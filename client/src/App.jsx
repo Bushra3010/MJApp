@@ -15,6 +15,7 @@ import UserShell from './pages/user/UserShell.jsx';
 import Discover from './pages/user/Discover.jsx';
 import Match from './pages/user/Match.jsx';
 import { RechargeProvider } from './lib/recharge.jsx';
+import UpiPaySheet from './components/UpiPaySheet.jsx';
 import HostProfile from './pages/user/HostProfile.jsx';
 import Wallet from './pages/user/Wallet.jsx';
 import Offer from './pages/user/Offer.jsx';
@@ -130,6 +131,7 @@ export default function App() {
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
       {APP !== 'admin' && <CallOverlay />}
+      {APP !== 'admin' && <UpiPaySheet />}
       {APP !== 'admin' && <ScreenGuard user={user} />}
       </RechargeProvider>
     </CallProvider>
