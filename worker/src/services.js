@@ -39,9 +39,17 @@ async function bokapgPost(env, path, payload) {
 
 /** Creates a BokaPG transaction. Returns { txnId, paymentLink }. */
 export async function createBokapgTransaction(env, { amountRupees, name, email, mobile, redirectUrl }) {
-  const payload = { type: env.BOKAPG_TRANSACTION_TYPE || 'any', user_name: name || 'Customer', amount: amountRupees, redirect_url: redirectUrl };
-  if (email) payload.user_email = email;
-  if (mobile) payload.user_mobile = mobile;
+  // BokaPG rejects a transaction without user_email and user_mobile. Members who signed up by phone
+  // have no email and email sign-ups have no phone, so fall back to neutral placeholders.
+  const digits = String(mobile || '').replace(/\D/g, '').slice(-10);
+  const payload = {
+    type: env.BOKAPG_TRANSACTION_TYPE || 'any',
+    user_name: name || 'Customer',
+    user_email: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email || '') ? email : (env.BOKAPG_FALLBACK_EMAIL || 'customer@example.com'),
+    user_mobile: /^[6-9]\d{9}$/.test(digits) ? digits : (env.BOKAPG_FALLBACK_MOBILE || '9999999999'),
+    amount: amountRupees,
+    redirect_url: redirectUrl,
+  };
   let r;
   try { r = await bokapgPost(env, '/transactions/create', payload); } catch { r = { ok: false, data: null }; }
   const link = r.data?.data?.paymentLink;
