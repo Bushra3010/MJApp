@@ -1053,3 +1053,9 @@ table.t .avatar { width: 34px; height: 34px; }
 .upi-or::before, .upi-or::after { content: ''; flex: 1; height: 1px; background: var(--border); }
 .upi-qr { display: flex; width: fit-content; margin: 0 auto; }
 .upi-qr.disabled { pointer-events: none; opacity: .5; }
+.upi-qrbox { background: #fff; border-radius: 18px; padding: 12px; width: min(260px, 80vw); margin: 0 auto; text-align: center; color: #111; }
+.upi-qrbox img { width: 100%; display: block; image-rendering: pixelated; }
+.upi-qrbox.expired img { opacity: .15; }
+.upi-amt { font-weight: 900; font-size: 15px; margin-top: 4px; }
+.upi-steps { margin: 14px 0 0; padding-left: 20px; color: var(--text-2); font-size: 13.5px; line-height: 1.5; display: grid; gap: 4px; }
+a.upi-app { text-decoration: none; }
