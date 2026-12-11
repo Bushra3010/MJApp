@@ -70,7 +70,7 @@ try {
   assert.match(order.orderId, /^bk_\d+$/);
   const created = calls.find((c) => c.url === '/api/transactions/create');
   assert.equal(created.body.amount, pack.price);
-  assert.equal(created.body.redirect_url, `${base}/wallet?bkpay=1`);
+  assert.equal(created.body.redirect_url, `${base}/app/wallet?bkpay=1`);
   assert.equal(order.upiUrl, `upi://pay?pa=shop@paytm&pn=Shop%20Name&am=${pack.price}&tn=${order.orderId.slice(3)}&tr=${order.orderId.slice(3)}&cu=INR`, 'order carries the UPI app link');
   ok('order creates a BokaPG transaction for the pack price with a return link to the wallet');
 

@@ -1,4 +1,4 @@
-// BokaPG checkout return: the user comes back to /wallet?bkpay=1 and we ask our server (which asks BokaPG) until it is settled.
+// BokaPG checkout return: the user comes back to /app/wallet?bkpay=1 and we ask our server (which asks BokaPG) until it is settled.
 import { useEffect } from 'react';
 import { api } from './api.js';
 
