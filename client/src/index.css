@@ -1059,3 +1059,6 @@ table.t .avatar { width: 34px; height: 34px; }
 .upi-mark { width: 44px; height: 32px; border-radius: 8px; border: 1px solid var(--border); display: grid; place-items: center; font-weight: 900; font-size: 11px; flex: none; }
 .upi-or { display: flex; align-items: center; gap: 10px; margin: 16px 0 12px; color: var(--text-3); font-size: 13px; }
 .upi-or::before, .upi-or::after { content: ''; flex: 1; height: 1px; background: var(--border); }
+
+.upi-qrbox { margin-top: 12px; display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; }
+.upi-qrbox img { width: 200px; height: 200px; border-radius: 12px; background: #fff; padding: 6px; }
