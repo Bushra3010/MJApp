@@ -222,7 +222,8 @@ export function buildApi(h) {
     } catch (e) {
       console.error('OTP email failed', e?.message);
       db.prepare('DELETE FROM email_otps WHERE email = ?').run(email);
-      throw bad('Could not send the code. Please try again.', 502);
+      const why = String(e?.message || '').match(/(Brevo \d+|\(\d+\)|BREVO_SENDER)/)?.[1] || 'network';
+      throw bad(`Could not send the code (${why}). Please try again.`, 502);
     }
     return { ok: true, resendIn: OTP_RESEND_SECONDS, newUser: !u };
   }));
