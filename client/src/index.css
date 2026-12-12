@@ -1038,3 +1038,14 @@ table.t .avatar { width: 34px; height: 34px; }
 .random-pill { display: inline-flex; flex-direction: column; align-items: center; flex: none; padding: 5px 12px; border-radius: 14px; background: var(--grad); color: #fff; line-height: 1.15; box-shadow: var(--shadow-pink); }
 .random-pill b { font-size: 13px; font-weight: 900; white-space: nowrap; }
 .random-pill span { font-size: 12px; font-weight: 800; display: inline-flex; align-items: center; gap: 2px; }
+.otp-title { font-size: 22px; font-weight: 900; margin-bottom: 6px; text-align: center; }
+.otp-sub { color: var(--text-2); font-size: 14px; text-align: center; margin-bottom: 18px; word-break: break-word; }
+.otp-links { display: flex; justify-content: space-between; align-items: center; margin-top: 14px; font-size: 14px; }
+.otp-check { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; margin: 4px 0 14px; }
+@media (max-width: 420px) {
+  .d-head { gap: 8px; padding-left: 14px; padding-right: 14px; }
+  .d-head .d-title { font-size: 24px; }
+  .d-head .loc { white-space: nowrap; font-size: 12px; }
+  .random-pill { padding: 4px 9px; }
+  .random-pill b { font-size: 12px; }
+}

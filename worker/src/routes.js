@@ -433,6 +433,7 @@ export function buildApi(h) {
     chatCost: h.setting('chat_cost'),
     packs: coinPacks(db),
     customAmount: customAmount(),
+    emailOtp: Boolean(env.RESEND_API_KEY), // members sign in with an emailed code once email sending is set up
     payments: paymentMode(),
     ...(await (async () => {
       const pv = await supabaseProviders(env);

@@ -28,6 +28,8 @@ const lastCode = async (email) => {
 const ok = (m) => console.log('✓', m);
 
 try {
+  const cfg = await fetch(base + '/api/config').then((r) => r.json());
+  assert.equal(cfg.emailOtp, false); ok('login page keeps the old form until RESEND_API_KEY is set');
   const email = `new${Date.now()}@x.io`;
   let r = await req('/auth/email/send', { email });
   assert.equal(r.status, 200); assert.equal(r.body.newUser, true);

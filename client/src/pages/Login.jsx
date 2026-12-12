@@ -7,6 +7,7 @@ import LegalFooter from '../components/LegalFooter.jsx';
 import GoogleButton from '../components/GoogleButton.jsx';
 import PhoneLogin from '../components/PhoneLogin.jsx';
 import HostBanner from '../components/HostBanner.jsx';
+import EmailOtpLogin from '../components/EmailOtpLogin.jsx';
 import { rememberRef, recallRef } from '../lib/supabaseAuth.js';
 import { APP, APP_NAME, APP_URL } from '../apps.js';
 
@@ -32,6 +33,8 @@ export default function Login() {
   const refCode = params.get('ref') || recallRef();
   useEffect(() => { if (params.get('ref')) rememberRef(params.get('ref')); }, []); // eslint-disable-line
   const nav = useNavigate();
+  const [emailOtp, setEmailOtp] = useState(false);
+  useEffect(() => { if (APP === 'user') api('/config').then((c) => setEmailOtp(!!c.emailOtp)).catch(() => {}); }, []);
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
 
   const submit = async (e) => {
@@ -94,6 +97,17 @@ export default function Login() {
           <button className="btn btn-primary btn-block" disabled={busy}>{busy ? 'Please wait…' : COPY[APP].cta}</button>
           <p style={{ textAlign: 'center', marginTop: 14 }}><button type="button" className="link" onClick={() => { setGoogle(null); setError(''); nav('/login', { replace: true, state: null }); }}>Use a different account</button></p>
         </form>
+      </div>
+    );
+  }
+
+  // Members: just email → code → name (once the server can send email; until then the form below).
+  if (APP === 'user' && emailOtp) {
+    return (
+      <div className="landing">
+        <Link to="/"><img className="logo" src="/logo.png" alt="Julo Milo" style={{ width: 140, marginBottom: 16 }} /></Link>
+        <div className="card auth-card"><EmailOtpLogin onDone={(u) => { adopt(u); nav(home, { replace: true }); }} /></div>
+        <LegalFooter />
       </div>
     );
   }
