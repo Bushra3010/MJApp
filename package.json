@@ -10,7 +10,8 @@
     "test": "node tests/e2e.test.mjs",
     "e2e": "playwright test",
     "test:admin": "node tests/admin-revoke.test.mjs",
-    "test:bokapg": "node tests/bokapg.test.mjs"
+    "test:bokapg": "node tests/bokapg.test.mjs",
+    "test:otp": "node tests/email-otp.test.mjs"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.13.0",

@@ -3,7 +3,7 @@ import { Hono } from 'hono';
 import { setCookie, deleteCookie } from 'hono/cookie';
 import { z } from 'zod';
 import { coinPacks, publicUser, safeHost } from './db.js';
-import { hashPassword, verifyPassword, signJwt, randomToken, randomHex, sha256Hex } from './crypto.js';
+import { hashPassword, verifyPassword, signJwt, randomToken, randomHex, sha256Hex, safeEqual } from './crypto.js';
 import { vapidKeys } from './push.js';
 import { verifySupabaseSession, supabaseProviders } from './supabase.js';
 import { ensureLevel, applyRate, levelsTable, saveLevelsTable, tierOf, weekOf, dayOf, earningsBetween, onlineSecondsToday, addAlert, inviteCodeFor } from './host-program.js';
@@ -187,6 +187,82 @@ export function buildApi(h) {
   };
   app.post('/auth/google', limit('auth', 30, 15), R((c) => socialSignIn(c, ['google'])));
   app.post('/auth/phone', limit('auth', 30, 15), R((c) => socialSignIn(c, ['phone'])));
+
+  // ---- Member sign-in with an emailed one-time code: email → 6-digit code → (new members) name. ----
+  const OTP_MINUTES = 10;
+  const OTP_RESEND_SECONDS = 30;
+  const OTP_MAX_TRIES = 5;
+  const emailSchema = z.string().trim().toLowerCase().email('Enter a valid email').max(120);
+  const otpHash = (email, code) => sha256Hex(`${env.JWT_SECRET}:otp:${email}:${code}`);
+  const memberOnly = (c) => { if (appOf(c.req.raw) !== 'user') throw bad('Email codes are only for the member app.', 403); };
+
+  app.post('/auth/email/send', limit('email', 10, 15), R(async (c) => {
+    memberOnly(c);
+    const local = ['localhost', '127.0.0.1'].includes(new URL(c.req.url).hostname);
+    if (!env.RESEND_API_KEY && !local) throw bad('Email sign-in is not set up yet (RESEND_API_KEY missing).', 503);
+    const { email } = parse(z.object({ email: emailSchema }), await body(c));
+    if (h.limited(`otp-mail:${email}`, 5, 60 * 60_000)) throw bad('Too many codes sent to this email. Try again in an hour.', 429);
+    const prev = db.prepare("SELECT (strftime('%s','now') - strftime('%s', sent_at)) AS ago FROM email_otps WHERE email = ?").get(email);
+    if (prev && prev.ago < OTP_RESEND_SECONDS) throw bad(`Please wait ${OTP_RESEND_SECONDS - prev.ago}s before asking for a new code.`, 429);
+    const u = db.prepare('SELECT role, status FROM users WHERE email = ?').get(email);
+    if (u && u.role !== 'user') throw bad(`This is a ${u.role} account. Please use the ${APP_LABEL[u.role]} app.`, 403);
+    if (u && u.status === 'blocked') throw bad('This account has been blocked. Contact support.', 403);
+    const n = crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000;
+    const code = String(n).padStart(6, '0');
+    db.prepare(`INSERT INTO email_otps (email, code_hash, expires_at, attempts, verified, sent_at) VALUES (?, ?, datetime('now', '+${OTP_MINUTES} minutes'), 0, 0, datetime('now'))
+      ON CONFLICT(email) DO UPDATE SET code_hash = excluded.code_hash, expires_at = excluded.expires_at, attempts = 0, verified = 0, sent_at = excluded.sent_at`)
+      .run(email, await otpHash(email, code));
+    try {
+      await sendEmail(env, {
+        to: email,
+        subject: `${code} is your Julo Milo code`,
+        text: `Your Julo Milo sign-in code is ${code}\n\nIt works for ${OTP_MINUTES} minutes. If you didn't ask for it, ignore this email.`,
+        html: `<p>Your Julo Milo sign-in code is</p><p style="font-size:30px;font-weight:800;letter-spacing:6px">${code}</p><p>It works for ${OTP_MINUTES} minutes. If you didn't ask for it, ignore this email.</p>`,
+      });
+    } catch (e) {
+      console.error('OTP email failed', e?.message);
+      db.prepare('DELETE FROM email_otps WHERE email = ?').run(email);
+      throw bad('Could not send the code. Please try again.', 502);
+    }
+    return { ok: true, resendIn: OTP_RESEND_SECONDS, newUser: !u };
+  }));
+
+  app.post('/auth/email/verify', limit('auth', 30, 15), R(async (c) => {
+    memberOnly(c);
+    const b = parse(z.object({
+      email: emailSchema,
+      code: z.string().trim().regex(/^\d{6}$/, 'Enter the 6-digit code'),
+      name: z.string().trim().min(2, 'Name must be at least 2 characters').max(40, 'Name can be up to 40 characters').optional(),
+      adult: z.boolean().optional(),
+    }), await body(c));
+    const row = db.prepare("SELECT *, expires_at > datetime('now') AS live FROM email_otps WHERE email = ?").get(b.email);
+    if (!row || !row.live) throw bad('This code has expired. Tap "Resend code".');
+    if (row.attempts >= OTP_MAX_TRIES) throw bad('Too many wrong tries. Tap "Resend code" for a new one.', 429);
+    if (!safeEqual(await otpHash(b.email, b.code), row.code_hash)) {
+      db.prepare('UPDATE email_otps SET attempts = attempts + 1 WHERE email = ?').run(b.email);
+      throw bad('Wrong code. Check your email and try again.');
+    }
+    const u = db.prepare('SELECT * FROM users WHERE email = ?').get(b.email);
+    if (u) {
+      if (u.status === 'blocked') throw bad(u.block_reason ? `This account has been blocked: ${u.block_reason}. Contact support.` : 'This account has been blocked. Contact support.', 403);
+      db.prepare('DELETE FROM email_otps WHERE email = ?').run(b.email);
+      const token = await startSession(c, u);
+      return { user: h.me(u), token };
+    }
+    // New member: the code is right; ask for a name (and the 18+ confirmation), then create the account.
+    if (!b.name || b.adult !== true) {
+      db.prepare('UPDATE email_otps SET verified = 1 WHERE email = ?').run(b.email);
+      return { needsName: true };
+    }
+    if (findContact(b.name)) throw bad(CONTACT_ERROR);
+    db.prepare('DELETE FROM email_otps WHERE email = ?').run(b.email);
+    const id = db.prepare("INSERT INTO users (role, name, email, password_hash, gender, languages) VALUES ('user', ?, ?, '', '', 'Hindi,English')").run(b.name, b.email).lastInsertRowid;
+    if (h.setting('signup_bonus') > 0) h.moveCoins(id, h.setting('signup_bonus'), 'bonus', 'Welcome bonus');
+    const nu = fresh(id);
+    h.toHosts('customer:joined', h.customerCard(nu));
+    const token = await startSession(c, nu);
+    return { user: h.me(nu), token, created: true };
+  }));
 
   app.post('/auth/logout', R((c) => { endSession(c); return { ok: true }; }));
 

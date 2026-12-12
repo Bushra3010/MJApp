@@ -278,6 +278,15 @@ const SCHEMA = [
       500, 200, 100, 50, strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '+7 days'), 1);`,
   // v11 — optional banner image on a coin offer
   `ALTER TABLE coin_offers ADD COLUMN image TEXT;`,
+  // v12 — one-time email codes for member sign-in (only a hash of the code is stored)
+  `CREATE TABLE IF NOT EXISTS email_otps (
+    email TEXT PRIMARY KEY,
+    code_hash TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    verified INTEGER NOT NULL DEFAULT 0,
+    sent_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );`,
 ];
 
 export const DEFAULT_SETTINGS = {
