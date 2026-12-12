@@ -9,7 +9,7 @@ import { verifySupabaseSession, supabaseProviders } from './supabase.js';
 import { ensureLevel, applyRate, levelsTable, saveLevelsTable, tierOf, weekOf, dayOf, earningsBetween, onlineSecondsToday, addAlert, inviteCodeFor } from './host-program.js';
 import { findContact, CONTACT_ERROR } from './safety.js';
 import {
-  razorpayEnabled, createRazorpayOrder, verifyCheckoutSignature, verifyWebhookSignature, sendEmail, iceServersFor,
+  razorpayEnabled, createRazorpayOrder, verifyCheckoutSignature, verifyWebhookSignature, sendEmail, emailEnabled, iceServersFor,
   bokapgEnabled, createBokapgTransaction, bokapgStatus,
 } from './services.js';
 import { appOf, cookieName } from './hub.js';
@@ -199,7 +199,7 @@ export function buildApi(h) {
   app.post('/auth/email/send', limit('email', 10, 15), R(async (c) => {
     memberOnly(c);
     const local = ['localhost', '127.0.0.1'].includes(new URL(c.req.url).hostname);
-    if (!env.RESEND_API_KEY && !local) throw bad('Email sign-in is not set up yet (RESEND_API_KEY missing).', 503);
+    if (!emailEnabled(env) && !local) throw bad('Email sign-in is not set up yet (set BREVO_API_KEY or RESEND_API_KEY).', 503);
     const { email } = parse(z.object({ email: emailSchema }), await body(c));
     if (h.limited(`otp-mail:${email}`, 5, 60 * 60_000)) throw bad('Too many codes sent to this email. Try again in an hour.', 429);
     const prev = db.prepare("SELECT (strftime('%s','now') - strftime('%s', sent_at)) AS ago FROM email_otps WHERE email = ?").get(email);
@@ -433,7 +433,7 @@ export function buildApi(h) {
     chatCost: h.setting('chat_cost'),
     packs: coinPacks(db),
     customAmount: customAmount(),
-    emailOtp: Boolean(env.RESEND_API_KEY), // members sign in with an emailed code once email sending is set up
+    emailOtp: emailEnabled(env), // members sign in with an emailed code once email sending is set up
     payments: paymentMode(),
     ...(await (async () => {
       const pv = await supabaseProviders(env);

@@ -102,8 +102,27 @@ export async function bokapgStatus(env, txnId) {
   return { state: 'paid', amountPaise: Math.round(amount * 100) };
 }
 
-// ---------- Email via Resend (https://resend.com/docs/api-reference/emails/send-email) ----------
+// ---------- Email: Brevo (https://developers.brevo.com/reference/sendtransacemail) or Resend (https://resend.com/docs/api-reference/emails/send-email) ----------
+// Brevo can send from a single verified address (e.g. a Gmail), so no own domain is needed; Resend needs a verified domain.
+export const emailEnabled = (env) => Boolean(env.BREVO_API_KEY || env.RESEND_API_KEY);
+
+function parseFrom(from) {
+  const m = String(from || '').match(/^\s*(.*?)\s*<([^>]+)>\s*$/);
+  return m ? { name: m[1].replace(/^"|"$/g, '') || 'Julo Milo', email: m[2].trim() } : { name: 'Julo Milo', email: String(from || '').trim() };
+}
+
 export async function sendEmail(env, { to, subject, html, text }) {
+  if (env.BREVO_API_KEY) {
+    const sender = parseFrom(env.BREVO_SENDER || env.EMAIL_FROM);
+    if (!sender.email.includes('@')) throw new Error('Email failed: set BREVO_SENDER to a sender verified in Brevo');
+    const res = await fetch('https://api.brevo.com/v3/smtp/email', {
+      method: 'POST',
+      headers: { 'api-key': env.BREVO_API_KEY, 'content-type': 'application/json', accept: 'application/json' },
+      body: JSON.stringify({ sender, to: [{ email: to }], subject, htmlContent: html, textContent: text }),
+    });
+    if (!res.ok) throw new Error(`Email failed (Brevo ${res.status}: ${(await res.text().catch(() => '')).slice(0, 200)})`);
+    return res.json().catch(() => ({}));
+  }
   if (!env.RESEND_API_KEY) {
     console.log(`[email:dev] to=${to} subject="${subject}"\n${text}`);
     return { dev: true };
