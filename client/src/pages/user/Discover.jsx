@@ -1,4 +1,3 @@
-import OfferCard from '../../components/OfferCard.jsx';
 import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../lib/auth.jsx';
@@ -48,6 +47,9 @@ export default function Discover() {
     return onlyOnline ? sorted.filter((h) => h.online) : sorted;
   }, [hosts, onlyOnline]);
   const freeCount = hosts?.filter((h) => isFree(h)).length || 0;
+  // Random call: cheapest per-minute rate among hosts free for video right now (30 if none).
+  const freeRates = (hosts || []).filter((h) => isFree(h, 'video')).map((h) => h.video_rate);
+  const randomRate = freeRates.length ? Math.min(...freeRates) : 30;
 
   return (
     <>
@@ -58,12 +60,14 @@ export default function Discover() {
           <div className="loc"><i className="live-dot" />{freeCount} online now</div>
         </div>
         <div className="spacer" />
+        <Link to="/app/match?go=1" className="random-pill press" aria-label={`Random video call, ${randomRate} coins a minute`}>
+          <b>🎲 Random</b><span><Coins value={randomRate} />/min</span>
+        </Link>
         <Link to="/app/wallet" className="coin-pill press" aria-label={`Wallet: ${user?.coins} coins. Add coins`}>
           <Coins value={user?.coins} /><span className="plus"><Icon name="plus" size={16} strokeWidth="3" /></span>
         </Link>
       </header>
       <div className="page" style={{ paddingTop: 0 }}>
-        <OfferCard style={{ marginBottom: 12 }} />
         {user?.free_trial?.available && <div className="trial-chip" style={{ marginBottom: 12 }}>🎁 Your first call is free for {user.free_trial.seconds} seconds</div>}
         <div className="filters">
           {/* one filter at a time: Online, All, or a single language */}
