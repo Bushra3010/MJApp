@@ -116,7 +116,7 @@ export async function sendEmail(env, { to, subject, html, text }) {
     const brevoKey = String(env.BREVO_API_KEY).match(/xkeysib-[A-Za-z0-9-]+/)?.[0];
     if (!brevoKey) throw new Error('Email failed: Brevo key format (BREVO_API_KEY must contain the xkeysib-... key)');
     const sender = parseFrom(env.BREVO_SENDER || env.EMAIL_FROM);
-    if (!sender.email.includes('@')) throw new Error('Email failed: set BREVO_SENDER to a sender verified in Brevo');
+    if (!sender.email.includes('@') || /@example\.(com|org|net)$/i.test(sender.email)) throw new Error('Email failed: set BREVO_SENDER to a sender verified in Brevo');
     const res = await fetch('https://api.brevo.com/v3/smtp/email', {
       method: 'POST',
       headers: { 'api-key': brevoKey, 'content-type': 'application/json', accept: 'application/json' },
