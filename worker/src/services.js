@@ -113,11 +113,13 @@ function parseFrom(from) {
 
 export async function sendEmail(env, { to, subject, html, text }) {
   if (env.BREVO_API_KEY) {
+    const brevoKey = String(env.BREVO_API_KEY).match(/xkeysib-[A-Za-z0-9-]+/)?.[0];
+    if (!brevoKey) throw new Error('Email failed: Brevo key format (BREVO_API_KEY must contain the xkeysib-... key)');
     const sender = parseFrom(env.BREVO_SENDER || env.EMAIL_FROM);
     if (!sender.email.includes('@')) throw new Error('Email failed: set BREVO_SENDER to a sender verified in Brevo');
     const res = await fetch('https://api.brevo.com/v3/smtp/email', {
       method: 'POST',
-      headers: { 'api-key': String(env.BREVO_API_KEY).trim().replace(/^["']|["']$/g, ''), 'content-type': 'application/json', accept: 'application/json' },
+      headers: { 'api-key': brevoKey, 'content-type': 'application/json', accept: 'application/json' },
       body: JSON.stringify({ sender, to: [{ email: to }], subject, htmlContent: html, textContent: text }),
     });
     if (!res.ok) throw new Error(`Email failed (Brevo ${res.status}: ${(await res.text().catch(() => '')).slice(0, 200)})`);
