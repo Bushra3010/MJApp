@@ -130,7 +130,7 @@ export default function App() {
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
       {APP !== 'admin' && <CallOverlay />}
-      {APP !== 'admin' && <ScreenGuard user={user} />}
+      {APP !== 'admin' && <ScreenGuard />}
       </RechargeProvider>
     </CallProvider>
   );

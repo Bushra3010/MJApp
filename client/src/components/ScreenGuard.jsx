@@ -1,15 +1,13 @@
 // Screenshot & copy deterrents for the member and host apps.
-// A web app cannot fully stop a phone's screenshot button, so this makes leaks hard and traceable:
+// A web app cannot fully stop a phone's screenshot button, so this makes leaks harder:
 //  • the screen blurs whenever the app is in the background or the app switcher
 //  • photos and videos can't be long-pressed, dragged, saved or downloaded; no right-click menu
 //  • the Print Screen key blanks the screen and clears the clipboard
-//  • a faint watermark with the viewer's account ID is drawn over every screen, so any leaked
-//    screenshot shows who took it and the account can be banned
 import { useEffect, useState } from 'react';
 
 const isField = (el) => el && (el.closest('input, textarea, [contenteditable="true"]'));
 
-export default function ScreenGuard({ user }) {
+export default function ScreenGuard() {
   const [hidden, setHidden] = useState(false);
 
   useEffect(() => {
@@ -49,13 +47,5 @@ export default function ScreenGuard({ user }) {
 
   useEffect(() => { document.documentElement.classList.toggle('privacy-hide', hidden); }, [hidden]);
 
-  const mark = user ? `Julo Milo · ID ${user.id}` : '';
-  return (<>
-    {hidden && <div className="privacy-cover" onPointerDown={() => setHidden(false)}><b>Julo Milo</b><span>Tap to continue</span></div>}
-    {user && (
-      <div className="wm" aria-hidden="true">
-        {Array.from({ length: 24 }, (_, i) => <span key={i}>{mark}</span>)}
-      </div>
-    )}
-  </>);
+  return hidden ? <div className="privacy-cover" onPointerDown={() => setHidden(false)}><b>Julo Milo</b><span>Tap to continue</span></div> : null;
 }
