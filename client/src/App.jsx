@@ -3,6 +3,7 @@ import { useAuth } from './lib/auth.jsx';
 import { CallProvider } from './lib/call.jsx';
 import CallOverlay from './components/CallOverlay.jsx';
 import ScreenGuard from './components/ScreenGuard.jsx';
+import UpiPaySheet from './components/UpiPaySheet.jsx';
 import Landing from './pages/Landing.jsx';
 import HostLanding from './pages/host/HostLanding.jsx';
 import { APP } from './apps.js';
@@ -131,6 +132,7 @@ export default function App() {
       </Routes>
       {APP !== 'admin' && <CallOverlay />}
       {APP !== 'admin' && <ScreenGuard />}
+      {APP === 'user' && <UpiPaySheet />}
       </RechargeProvider>
     </CallProvider>
   );

@@ -26,10 +26,11 @@ async function checkout(what) {
   const order = await api('/wallet/order', { method: 'POST', body: what });
   if (order.mode === 'test') return order.coins;
   if (order.mode === 'bokapg') {
-    // Pay on BokaPG's page; it sends the user back to /app/wallet?bkpay=1, where useBokapgReturn() confirms it.
+    // Pay in Paytm / Google Pay from our sheet (UpiPaySheet), or on BokaPG's QR page, which sends the user back to
+    // /app/wallet?bkpay=1 where useBokapgReturn() confirms it.
     rememberBokapg(order);
-    window.location.assign(order.paymentLink);
-    return new Promise(() => {}); // the page is navigating away
+    if (!order.upiUrl) { window.location.assign(order.paymentLink); return new Promise(() => {}); }
+    return new Promise((resolve, reject) => window.dispatchEvent(new CustomEvent('mj:upi-pay', { detail: { order, resolve, reject } })));
   }
   await loadCheckout();
   return new Promise((resolve, reject) => {
