@@ -287,12 +287,15 @@ const SCHEMA = [
     verified INTEGER NOT NULL DEFAULT 0,
     sent_at TEXT NOT NULL DEFAULT (datetime('now'))
   );`,
+  // v13 — no free coins: no sign-up bonus and no free first call (the admin can switch them back on in Settings)
+  `INSERT INTO settings (key, value) VALUES ('signup_bonus', '0'), ('free_trial_enabled', '0')
+    ON CONFLICT(key) DO UPDATE SET value = excluded.value;`,
 ];
 
 export const DEFAULT_SETTINGS = {
-  chat_cost: '1', host_share_pct: '50', signup_bonus: '50',
+  chat_cost: '1', host_share_pct: '50', signup_bonus: '0',
   default_audio_rate: '10', default_video_rate: '30', coin_to_inr: '0.5',
-  free_trial_enabled: '1',   // first call for a new member starts with free seconds
+  free_trial_enabled: '0',   // 1 = a new member's first call starts with free seconds
   free_trial_seconds: '30',
   referral_pct: '10',        // inviting host earns this % of their invitee's earnings (paid by the platform)
   min_withdraw: '100',       // (old) minimum coins per withdrawal — replaced by min_withdraw_inr

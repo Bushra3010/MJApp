@@ -98,7 +98,10 @@ try {
   await req('/me', { method: 'DELETE', body: { password: 'boss-pass-123' } }, plainBoss);
   const A = (await signup({ email: 'boss@test.io', password: 'boss-pass-123' }, 'admin')).body;
   // the 10-letter message cap is tested on its own below; older checks send longer messages
-  await req('/admin/settings', { method: 'PATCH', body: { chat_max_chars: 0 } }, A);
+  const s0 = (await req('/admin/settings', {}, A)).body;
+  assert.equal(Number(s0.signup_bonus), 0); assert.equal(Number(s0.free_trial_enabled), 0); ok('no free coins by default: no sign-up bonus, no free first call');
+  // older checks below were written around a 50-coin welcome bonus; the admin can still switch one on
+  await req('/admin/settings', { method: 'PATCH', body: { chat_max_chars: 0, signup_bonus: 50 } }, A);
   assert.equal(A.user.role, 'admin'); ok('admin account created only through the admin app');
   assert.equal((await req('/admin/seed-demo', { method: 'POST' }, A)).status, 200);
   // the paid-call tests below assume no free trial; the free-trial block switches it on for its own checks

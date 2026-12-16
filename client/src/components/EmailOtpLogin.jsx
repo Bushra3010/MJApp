@@ -8,7 +8,6 @@ export default function EmailOtpLogin({ onDone }) {
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
   const [name, setName] = useState('');
-  const [adult, setAdult] = useState(false);
   const [wait, setWait] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -70,16 +69,16 @@ export default function EmailOtpLogin({ onDone }) {
   );
 
   return (
-    <form onSubmit={(e) => { e.preventDefault(); verify({ name: name.trim(), adult }); }}>
+    <form onSubmit={(e) => { e.preventDefault(); verify({ name: name.trim(), adult: true }); }}>
       <h2 className="otp-title">What&apos;s your name?</h2>
       <p className="otp-sub">This is how others will see you.</p>
       <div className="field">
         <label htmlFor="otp-name">Name</label>
         <input id="otp-name" className="input" value={name} maxLength={40} autoFocus autoComplete="given-name" onChange={(e) => setName(e.target.value)} />
       </div>
-      <label className="otp-check"><input type="checkbox" checked={adult} onChange={(e) => setAdult(e.target.checked)} /> I am 18 or older</label>
       {error && <p className="error-text">{error}</p>}
-      <button className="btn btn-primary btn-block" disabled={busy || name.trim().length < 2 || !adult}>{busy ? 'Please wait…' : 'Continue'}</button>
+      <button className="btn btn-primary btn-block" disabled={busy || name.trim().length < 2}>{busy ? 'Please wait…' : 'Continue'}</button>
+      <p className="faint" style={{ marginTop: 10, textAlign: 'center' }}>By continuing you confirm you are 18 or older.</p>
     </form>
   );
 }
