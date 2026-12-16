@@ -228,6 +228,30 @@ export function buildApi(h) {
     return { ok: true, resendIn: OTP_RESEND_SECONDS, newUser: !u };
   }));
 
+  // Members can also start with just a name: the phone keeps a random device key (only its hash is stored, as an
+  // internal placeholder email), so the same phone signs back into the same account. No email, no password.
+  app.post('/auth/name', limit('auth', 20, 15), R(async (c) => {
+    if (appOf(c.req.raw) !== 'user') throw bad('Name sign-in is only for the member app.', 403);
+    const b = parse(z.object({
+      name: z.string().trim().min(2, 'Name must be at least 2 characters').max(40, 'Name can be up to 40 characters'),
+      deviceKey: z.string().regex(/^[A-Za-z0-9_-]{32,128}$/, 'Please refresh the page and try again'),
+    }), await body(c));
+    const email = `g${(await sha256Hex(`${env.JWT_SECRET}:device:${b.deviceKey}`)).slice(0, 40)}@guest.milojulo.app`;
+    const u = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
+    if (u) {
+      if (u.status === 'blocked') throw bad(u.block_reason ? `This account has been blocked: ${u.block_reason}. Contact support.` : 'This account has been blocked. Contact support.', 403);
+      const token = await startSession(c, u);
+      return { user: h.me(u), token };
+    }
+    if (findContact(b.name)) throw bad(CONTACT_ERROR);
+    const id = db.prepare("INSERT INTO users (role, name, email, password_hash, gender, languages) VALUES ('user', ?, ?, '', '', 'Hindi,English')").run(b.name, email).lastInsertRowid;
+    if (h.setting('signup_bonus') > 0) h.moveCoins(id, h.setting('signup_bonus'), 'bonus', 'Welcome bonus');
+    const nu = fresh(id);
+    h.toHosts('customer:joined', h.customerCard(nu));
+    const token = await startSession(c, nu);
+    return { user: h.me(nu), token, created: true };
+  }));
+
   app.post('/auth/email/verify', limit('auth', 30, 15), R(async (c) => {
     memberOnly(c);
     const b = parse(z.object({

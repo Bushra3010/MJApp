@@ -1,7 +1,6 @@
 // Detects the Google Play (Trusted Web Activity) build of the app.
 // The Android wrapper opens the site at /?src=twa; the first page load remembers that for the session.
-// Inside the Play build, coins can't be bought (Google Play requires Play Billing for digital goods),
-// so purchase screens are hidden there and the web app keeps working as before.
+// Coins can be bought everywhere, the Play build included (owner's choice).
 
 const KEY = 'jm.twa';
 
@@ -15,5 +14,5 @@ function detect() {
 
 export const IS_PLAY_APP = typeof window !== 'undefined' && detect();
 
-/** False in the Play Store build: purchase UI is hidden there. */
-export const CAN_BUY_COINS = !IS_PLAY_APP;
+/** Recharge shows everywhere, the Play build included. */
+export const CAN_BUY_COINS = true;

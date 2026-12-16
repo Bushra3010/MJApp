@@ -1051,3 +1051,4 @@ table.t .avatar { width: 34px; height: 34px; }
 }
 
 
+button.link { background: none; border: 0; padding: 0; font: inherit; cursor: pointer; }

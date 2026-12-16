@@ -8,6 +8,7 @@ import GoogleButton from '../components/GoogleButton.jsx';
 import PhoneLogin from '../components/PhoneLogin.jsx';
 import HostBanner from '../components/HostBanner.jsx';
 import EmailOtpLogin from '../components/EmailOtpLogin.jsx';
+import NameLogin from '../components/NameLogin.jsx';
 import { rememberRef, recallRef } from '../lib/supabaseAuth.js';
 import { APP, APP_NAME, APP_URL } from '../apps.js';
 
@@ -34,6 +35,7 @@ export default function Login() {
   useEffect(() => { if (params.get('ref')) rememberRef(params.get('ref')); }, []); // eslint-disable-line
   const nav = useNavigate();
   const [emailOtp, setEmailOtp] = useState(false);
+  const [useEmail, setUseEmail] = useState(false);
   useEffect(() => { if (APP === 'user') api('/config').then((c) => setEmailOtp(!!c.emailOtp)).catch(() => {}); }, []);
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
 
@@ -101,12 +103,17 @@ export default function Login() {
     );
   }
 
-  // Members: just email → code → name (once the server can send email; until then the form below).
-  if (APP === 'user' && emailOtp) {
+  // Members: just a name (this phone remembers the account). Email code login stays available as a link.
+  if (APP === 'user') {
+    const done = (u) => { adopt(u); nav(home, { replace: true }); };
     return (
       <div className="landing">
         <Link to="/"><img className="logo" src="/logo.png" alt="Julo Milo" style={{ width: 140, marginBottom: 16 }} /></Link>
-        <div className="card auth-card"><EmailOtpLogin onDone={(u) => { adopt(u); nav(home, { replace: true }); }} /></div>
+        <div className="card auth-card">
+          {useEmail && emailOtp
+            ? <><EmailOtpLogin onDone={done} /><p className="otp-links" style={{ justifyContent: 'center' }}><button type="button" className="link" onClick={() => setUseEmail(false)}>Continue with just your name</button></p></>
+            : <NameLogin onDone={done} onEmail={emailOtp ? () => setUseEmail(true) : null} />}
+        </div>
         <LegalFooter />
       </div>
     );

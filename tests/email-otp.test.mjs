@@ -64,6 +64,20 @@ try {
   r = await req('/auth/email/send', { email: 'host@x.io' }, 'host');
   assert.equal(r.status, 403); ok('email codes are only for the member app');
 
+  // name-only sign-in: the phone's device key brings back the same account
+  const dk = 'k'.repeat(20) + Date.now().toString(36).padEnd(20, 'x');
+  r = await req('/auth/name', { name: 'Ravi', deviceKey: dk });
+  assert.equal(r.status, 200); assert.equal(r.body.created, true); assert.equal(r.body.user.name, 'Ravi'); assert.equal(r.body.user.coins, 0);
+  ok('a new member signs up with just a name, with 0 coins');
+  const firstId = r.body.user.id;
+  r = await req('/auth/name', { name: 'Someone', deviceKey: dk });
+  assert.equal(r.status, 200); assert.equal(r.body.user.id, firstId); assert.equal(r.body.user.name, 'Ravi'); ok('the same phone signs back into the same account');
+  r = await req('/auth/name', { name: 'Ravi', deviceKey: 'y'.repeat(40) });
+  assert.notEqual(r.body.user.id, firstId); ok('another phone gets its own account');
+  assert.equal((await req('/auth/name', { name: 'R', deviceKey: dk })).status, 400); ok('name must be at least 2 letters');
+  assert.equal((await req('/auth/name', { name: 'Ravi', deviceKey: 'short' })).status, 400); ok('a bad device key is refused');
+  assert.equal((await req('/auth/name', { name: 'Ravi', deviceKey: dk }, 'host')).status, 403); ok('name sign-in is only for the member app');
+
   console.log('\nALL PASSED');
 } catch (e) {
   console.error('FAILED:', e); console.error(out.slice(-3000)); process.exitCode = 1;
