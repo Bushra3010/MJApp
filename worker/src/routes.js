@@ -762,6 +762,22 @@ export function buildApi(h) {
   };
   app.get('/offers', auth(), R(() => ({ now: new Date().toISOString(), offers: liveOffers().map(offerOut) })));
 
+  // BharatPe tells payments apart only by their amount, so BokaPG refuses a second open payment for the same
+  // rupees. When the amount is taken, ask for a few paise more (₹20.01, ₹20.02 …); the coins stay the same.
+  const bokapgOrder = async (pricePaise, who) => {
+    const taken = new Set(db.prepare(`SELECT amount_paise FROM payments WHERE provider = 'bokapg' AND status = 'created'
+      AND created_at > datetime('now', '-12 minutes') AND amount_paise BETWEEN ? AND ?`).all(pricePaise, pricePaise + 99).map((p) => p.amount_paise));
+    let amountPaise = pricePaise;
+    for (let tries = 1; ; tries++) {
+      try { return { ...(await createBokapgTransaction(env, { ...who, amountRupees: amountPaise / 100 })), amountPaise }; } catch (e) {
+        if (!e.amountBusy || tries >= 6) throw e;
+        taken.add(amountPaise);
+        do amountPaise++; while (taken.has(amountPaise));
+        if (amountPaise > pricePaise + 99) throw e;
+      }
+    }
+  };
+
   app.post('/wallet/order', auth('user'), R(async (c) => {
     const { packId, offerId, amount } = parse(z.object({ packId: z.string().optional(), offerId: z.coerce.number().int().optional(), amount: z.coerce.number().optional() }), await body(c));
     let pack = packId ? coinPacks(db).find((p) => p.id === packId) : null;
@@ -783,13 +799,13 @@ export function buildApi(h) {
     if (bokapgEnabled(env)) {
       const origin = new URL(c.req.url).origin;
       const me = fresh(u.id);
-      const { txnId, paymentLink, upiUrl } = await createBokapgTransaction(env, {
-        amountRupees: pack.price, name: me.name, email: me.email, mobile: me.phone, redirectUrl: `${origin}/app/wallet?bkpay=1`,
+      const { txnId, paymentLink, upiUrl, amountPaise } = await bokapgOrder(pack.price * 100, {
+        name: me.name, email: me.email, mobile: me.phone, redirectUrl: `${origin}/app/wallet?bkpay=1`,
       });
       const orderId = `bk_${txnId}`;
-      db.prepare("INSERT INTO payments (user_id, pack_id, coins, amount_paise, provider, order_id) VALUES (?,?,?,?, 'bokapg', ?)").run(u.id, pack.id, pack.coins, pack.price * 100, orderId);
+      db.prepare("INSERT INTO payments (user_id, pack_id, coins, amount_paise, provider, order_id) VALUES (?,?,?,?, 'bokapg', ?)").run(u.id, pack.id, pack.coins, amountPaise, orderId);
       h.recheckPaymentLater(db.prepare('SELECT id FROM payments WHERE order_id = ?').get(orderId).id);
-      return { mode: 'bokapg', orderId, paymentLink, upiUrl, amount: pack.price * 100, coins: pack.coins };
+      return { mode: 'bokapg', orderId, paymentLink, upiUrl, amount: amountPaise, coins: pack.coins };
     }
     if (!razorpayEnabled(env)) {
       if (!testPaymentsAllowed()) throw bad('Payments are not set up yet', 503);

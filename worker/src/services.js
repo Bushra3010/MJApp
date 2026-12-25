@@ -59,8 +59,9 @@ export async function createBokapgTransaction(env, { amountRupees, name, email, 
   const txn = r.data?.data?.txnId;
   const txnId = typeof txn === 'number' || (typeof txn === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(txn)) ? String(txn) : null;
   if (!r.ok || r.data?.success !== true || typeof link !== 'string' || !txnId) {
-    console.error('BokaPG create failed', r.data?.message || 'no message');
-    throw Object.assign(new Error('Could not start payment. Please try again.'), { status: 502 });
+    const said = String(r.data?.message || 'no message');
+    console.error('BokaPG create failed', said);
+    throw Object.assign(new Error('Could not start payment. Please try again.'), { status: 502, amountBusy: /already exists for this amount/i.test(said) });
   }
   let url;
   try { url = new URL(link); } catch { url = null; }

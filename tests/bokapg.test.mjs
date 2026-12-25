@@ -14,6 +14,7 @@ const TOKEN = '258|test_token';
 let seq = 202412100000000;
 const txns = new Map(); // txnId -> { amount, status, redirect_url }
 const calls = [];
+let oneAtATime = false; // BharatPe: one open payment per amount
 const mock = http.createServer((req, res) => {
   let b = ''; req.on('data', (d) => { b += d; }); req.on('end', () => {
     const send = (code, o) => res.writeHead(code, { 'content-type': 'application/json' }).end(JSON.stringify(o));
@@ -21,6 +22,7 @@ const mock = http.createServer((req, res) => {
     const j = JSON.parse(b || '{}');
     calls.push({ url: req.url, body: j });
     if (req.url === '/api/transactions/create') {
+      if (oneAtATime && [...txns.values()].some((t) => t.status === 'ongoing' && Number(t.amount) === Number(j.amount))) return send(200, { success: false, message: 'Gateway Response: A transaction already exists for this amount. Please use a different amount.', data: null });
       const id = ++seq;
       txns.set(String(id), { amount: j.amount, status: 'ongoing', redirect_url: j.redirect_url });
       return send(200, { success: true, message: 'Transaction created successfull.', data: { paymentLink: `https://bokapg.com/pay/${id}`, queryUrl: `upi://pay?pa=shop@paytm&pn=Shop Name&am=${j.amount}&tn=${id}&tr=${id}`, txnId: id } });
@@ -153,6 +155,20 @@ try {
   rc = (await adm(`/admin/payments/${row.id}/recheck`, { method: 'POST', token: boss.token })).body;
   assert.equal(rc.status, 'paid'); assert.equal((await req('/me', { token: U3.token })).body.coins, u3Start + 2 * pack.coins);
   assert.equal((await req(`/admin/payments/${row.id}/recheck`, { method: 'POST', token: U3.token })).status >= 401, true); ok('admin can re-check a payment and sees the reason when it is not paid');
+
+  // BharatPe: the same pack bought by several members at once gets amounts a paisa apart, and the right member is credited.
+  for (const t of txns.values()) if (t.status === 'ongoing') t.status = 'timeout';
+  oneAtATime = true;
+  const crowd = await Promise.all([1, 2, 3, 4].map(signup));
+  const orders = await Promise.all(crowd.map((m) => req('/wallet/order', { method: 'POST', body: { packId: pack.id }, token: m.token })));
+  assert.deepEqual(orders.map((o) => o.status), [200, 200, 200, 200]);
+  assert.deepEqual(orders.map((o) => o.body.amount).sort(), [0, 1, 2, 3].map((x) => pack.price * 100 + x));
+  assert.ok(orders.every((o) => o.body.coins === pack.coins && o.body.upiUrl?.includes(`am=${o.body.amount / 100}&`)));
+  const before = await Promise.all(crowd.map((m) => coinsOf(m.token)));
+  const paid = orders.findIndex((o) => o.body.amount === pack.price * 100 + 2);
+  txns.get(orders[paid].body.orderId.slice(3)).status = 'completed';
+  const after = await Promise.all(crowd.map((m) => coinsOf(m.token)));
+  assert.deepEqual(after.map((x, i) => x - before[i]), crowd.map((_, i) => (i === paid ? pack.coins : 0))); ok('members buying the same pack together all get an order, and only the one who paid gets coins');
 
   console.log('\nALL PASSED');
 } catch (e) {
