@@ -290,6 +290,8 @@ const SCHEMA = [
   // v13 — no free coins: no sign-up bonus and no free first call (the admin can switch them back on in Settings)
   `INSERT INTO settings (key, value) VALUES ('signup_bonus', '0'), ('free_trial_enabled', '0')
     ON CONFLICT(key) DO UPDATE SET value = excluded.value;`,
+  // v14 — admin control of a host's online status: NULL = the host decides, 'online' / 'offline' = set by an admin
+  `ALTER TABLE host_profiles ADD COLUMN admin_presence TEXT;`,
 ];
 
 export const DEFAULT_SETTINGS = {

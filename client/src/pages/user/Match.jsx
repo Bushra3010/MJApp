@@ -27,15 +27,17 @@ export default function Match() {
   const stop = () => { timers.current.forEach(clearTimeout); timers.current.forEach(clearInterval); timers.current = []; setFinding(null); };
   useEffect(() => stop, []);
 
-  const start = (type = 'video') => {
-    const pool = free(type);
+  /** `maxRate`: the price the member was shown on Home; nobody dearer is rung. */
+  const start = (type = 'video', maxRate = Infinity) => {
+    const ready = () => free(type).filter((h) => h[`${type}_rate`] <= maxRate);
+    const pool = ready();
     if (!pool.length) { toast('No one is free right now. We will pop up when someone comes online.', 'info'); return; }
     const faces = (hosts || []).filter((h) => h.online);
     setFinding({ type, face: pickRandom(faces.length ? faces : pool) });
     const spin = setInterval(() => setFinding((f) => f && { ...f, face: pickRandom(faces.length ? faces : pool) }), 260);
     const go = setTimeout(() => {
       clearInterval(spin);
-      const now = free(type);
+      const now = ready();
       const h = pickRandom(now.length ? now : pool);
       setFinding({ type, face: h, found: true });
       timers.current.push(setTimeout(() => { stop(); call({ id: h.id, name: h.name, avatar: h.avatar }, type); }, 700));
@@ -43,9 +45,10 @@ export default function Match() {
     timers.current.push(spin, go);
   };
 
-  // "Continue match" from the call summary lands here with ?go=1
+  // "Continue match" from the call summary lands here with ?go=1; the Home buttons with ?go=audio|video&rate=…
   useEffect(() => {
-    if (params.get('go') && hosts) { setParams({}, { replace: true }); start('video'); }
+    const go = params.get('go');
+    if (go && hosts) { const rate = Number(params.get('rate')) || Infinity; setParams({}, { replace: true }); start(go === 'audio' ? 'audio' : 'video', rate); }
   }, [hosts]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (

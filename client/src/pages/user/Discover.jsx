@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { api } from '../../lib/api.js';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../lib/auth.jsx';
 import { useHosts, isFree, openChat } from '../../lib/hosts.js';
@@ -47,9 +48,14 @@ export default function Discover() {
     return onlyOnline ? sorted.filter((h) => h.online) : sorted;
   }, [hosts, onlyOnline]);
   const freeCount = hosts?.filter((h) => isFree(h)).length || 0;
-  // Random call: cheapest per-minute rate among hosts free for video right now (30 if none).
-  const freeRates = (hosts || []).filter((h) => isFree(h, 'video')).map((h) => h.video_rate);
-  const randomRate = freeRates.length ? Math.min(...freeRates) : 30;
+  // Audio / Video buttons: the lowest price among hosts free right now, else the admin's level 1 price.
+  // The match page only rings hosts at the price shown here.
+  const [base, setBase] = useState(null);
+  useEffect(() => { api('/config').then((c) => setBase(c.callRates)).catch(() => {}); }, []);
+  const rateOf = (type) => {
+    const r = (hosts || []).filter((h) => isFree(h, type)).map((h) => h[`${type}_rate`]);
+    return r.length ? Math.min(...r) : base?.[type];
+  };
 
   return (
     <>
@@ -60,14 +66,21 @@ export default function Discover() {
           <div className="loc"><i className="live-dot" />{freeCount} online now</div>
         </div>
         <div className="spacer" />
-        <Link to="/app/match?go=1" className="random-pill press" aria-label={`Random video call, ${randomRate} coins a minute`}>
-          <b>🎲 Random</b><span><Coins value={randomRate} />/min</span>
-        </Link>
         <Link to="/app/wallet" className="coin-pill press" aria-label={`Wallet: ${user?.coins} coins. Add coins`}>
           <Coins value={user?.coins} /><span className="plus"><Icon name="plus" size={16} strokeWidth="3" /></span>
         </Link>
       </header>
       <div className="page" style={{ paddingTop: 0 }}>
+        <div className="call-rates">
+          {[['audio', 'Audio call', 'phone'], ['video', 'Video call', 'video']].map(([type, label, icon]) => {
+            const rate = rateOf(type);
+            return (
+              <Link key={type} to={`/app/match?go=${type}${rate ? `&rate=${rate}` : ''}`} className={`cr press ${type}`} aria-label={`${label}${rate ? `, ${rate} coins a minute` : ''}`}>
+                <Icon name={icon} size={22} fill /><span><b>{label}</b><em>{rate ? <><Coins value={rate} />/min</> : '…'}</em></span>
+              </Link>
+            );
+          })}
+        </div>
         {user?.free_trial?.available && <div className="trial-chip" style={{ marginBottom: 12 }}>🎁 Your first call is free for {user.free_trial.seconds} seconds</div>}
         <div className="filters">
           {/* one filter at a time: Online, All, or a single language */}

@@ -36,6 +36,7 @@ export function CallProvider({ children }) {
   const { user, socket } = useAuth();
   const toast = useToast();
   const [call, setCall] = useState(IDLE);
+  const [lowBalance, setLowBalance] = useState(null); // a host's call this member could not answer: { host, type, rate, coins }
   const [localStream, setLocalStream] = useState(null);
   const [remoteStream, setRemoteStream] = useState(null);
   const pc = useRef(null);
@@ -118,6 +119,7 @@ export function CallProvider({ children }) {
   useEffect(() => {
     if (!socket) return;
     const onIncoming = (p) => {
+      if (callRef.current.callId === p.callId) return;
       if (callRef.current.phase !== 'idle') { socket.emit('call:decline', { callId: p.callId }); return; }
       setCall({ phase: 'incoming', callId: p.callId, type: p.type, rate: p.rate, peer: p.from, freeTrialMs: p.freeTrialMs || 0 });
       ringer.current.start('ring');
@@ -142,7 +144,8 @@ export function CallProvider({ children }) {
       const msg = {
         declined: 'Call declined', no_answer: 'No answer', balance: 'Call ended — not enough coins', trial_ended: 'Free trial ended — add coins to keep talking',
         disconnected: 'Call dropped', failed: 'Call failed to connect', cancelled: 'Call cancelled',
-      }[s.reason];
+        no_coins: roleRef.current === 'host' ? "They don't have enough coins to answer" : 'Insufficient balance',
+      }[s.status === 'missed' && s.reason === 'balance' ? 'no_coins' : s.reason];
       setCall((c) => ({ ...c, phase: 'ended', summary: { ...s, message: msg || 'Call ended' } }));
       // Customers get a summary screen with who else is online; it stays until they close it.
       if (roleRef.current === 'user') return;
@@ -215,8 +218,11 @@ export function CallProvider({ children }) {
   const accept = async () => {
     const c = callRef.current;
     ringer.current.stop();
+    // Known to be short of coins: don't ask for the microphone, the server refuses the call below.
+    let short = false;
+    if (roleRef.current === 'user' && user.coins < c.rate) short = await api('/me').then((m) => m.coins < c.rate).catch(() => false);
     try {
-      await getMedia(c.type);
+      if (!short) await getMedia(c.type);
     } catch {
       toast('Allow microphone/camera to answer', 'error');
       socket.emit('call:decline', { callId: c.callId });
@@ -225,7 +231,11 @@ export function CallProvider({ children }) {
     }
     setCall((x) => ({ ...x, phase: 'connecting' }));
     const res = await emitAck('call:accept', { callId: c.callId });
-    if (res?.error) { toast(res.error, 'error'); cleanup(); setCall(IDLE); }
+    if (res?.error) {
+      cleanup(); setCall(IDLE);
+      if (res.code === 'LOW_BALANCE') setLowBalance({ host: c.peer, type: c.type, rate: res.rate, coins: res.coins });
+      else toast(res.error, 'error');
+    }
   };
   const decline = () => { socket.emit('call:decline', { callId: callRef.current.callId }); cleanup(); setCall(IDLE); };
   const hangup = () => {
@@ -295,7 +305,7 @@ export function CallProvider({ children }) {
   };
 
   return (
-    <CallCtx.Provider value={{ call, localStream, remoteStream, startCall, accept, decline, hangup, dismiss, requestVideo, answerVideo, toggleMute, toggleCam, flipCam, me: user }}>
+    <CallCtx.Provider value={{ call, lowBalance, clearLowBalance: () => setLowBalance(null), localStream, remoteStream, startCall, accept, decline, hangup, dismiss, requestVideo, answerVideo, toggleMute, toggleCam, flipCam, me: user }}>
       {children}
     </CallCtx.Provider>
   );

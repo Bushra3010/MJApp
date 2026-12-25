@@ -367,7 +367,7 @@ export function buildApi(h) {
 
   // Photos: the app resizes and re-encodes on the device (which strips EXIF/GPS); the server accepts only real
   // JPEG/PNG/WebP files up to 2 MB, stores them under random names and serves them with nosniff.
-  app.post('/me/avatar', auth(), limit('upload', 20, 60), R(async (c) => {
+  const saveAvatar = async (c, u) => {
     const form = await c.req.parseBody().catch(() => ({}));
     const file = form.photo;
     if (!file || typeof file === 'string') throw bad('Choose a photo');
@@ -375,11 +375,15 @@ export function buildApi(h) {
     const buf = new Uint8Array(await file.arrayBuffer());
     const type = sniffImage(buf);
     if (!type) throw bad('That file is not a supported image');
-    const u = c.get('user');
     const name = `${randomHex(16)}.${type.split('/')[1]}`;
     db.prepare('INSERT INTO uploads (name, user_id, type, data) VALUES (?,?,?,?)').run(name, u.id, type, buf.buffer);
     if (u.avatar?.startsWith('/uploads/')) db.prepare('DELETE FROM uploads WHERE name = ?').run(u.avatar.slice(9));
     db.prepare('UPDATE users SET avatar = ? WHERE id = ?').run(`/uploads/${name}`, u.id);
+    return `/uploads/${name}`;
+  };
+  app.post('/me/avatar', auth(), limit('upload', 20, 60), R(async (c) => {
+    const u = c.get('user');
+    await saveAvatar(c, u);
     return h.me(fresh(u.id));
   }));
 
@@ -458,6 +462,7 @@ export function buildApi(h) {
     chatCost: h.setting('chat_cost'),
     packs: coinPacks(db),
     customAmount: customAmount(),
+    callRates: { audio: levelsTable(db)[0].audio, video: levelsTable(db)[0].video }, // coins/min at level 1, set by the admin
     emailOtp: emailEnabled(env), // members sign in with an emailed code once email sending is set up
     payments: paymentMode(),
     ...(await (async () => {
@@ -471,7 +476,7 @@ export function buildApi(h) {
   // ================= discover =================
   const hostCols = `u.id, u.name, u.avatar, u.bio, u.gender, u.city, u.languages, u.last_seen_at, h.online, h.busy, h.audio_rate, h.video_rate, h.accept_audio, h.accept_video, (h.kyc_status = 'verified') AS verified, h.gender_verified,
     (SELECT ROUND(AVG(stars), 1) FROM host_reviews r WHERE r.host_id = u.id) AS rating, (SELECT COUNT(*) FROM host_reviews r WHERE r.host_id = u.id) AS reviews`;
-  const withPresence = (x) => ({ ...x, online: x.online && h.isOnline(x.id) ? 1 : 0 });
+  const withPresence = (x) => ({ ...x, online: h.hostOnline(x.id) });
 
   app.get('/hosts', auth('user', 'admin'), R((c) => {
     const me = c.get('user').id;
@@ -534,7 +539,7 @@ export function buildApi(h) {
     if (max > 0 && n >= max) {
       db.prepare("UPDATE users SET status = 'blocked', block_reason = ? WHERE id = ?").run(`Banned: tried to share contact details${n > 1 ? ` ${n} times` : ''}`, u.id);
       if (u.role === 'host') {
-        db.prepare('UPDATE host_profiles SET online = 0 WHERE user_id = ?').run(u.id);
+        db.prepare('UPDATE host_profiles SET online = 0, admin_presence = NULL WHERE user_id = ?').run(u.id);
         h.broadcast('host:status', { id: u.id, online: 0, busy: 0 });
       }
       h.toAdmins('admin:violation', { userId: u.id });
@@ -609,7 +614,7 @@ export function buildApi(h) {
         h.online, h.busy
       FROM conversations c JOIN users o ON o.id = c.${other} JOIN host_profiles h ON h.user_id = c.host_id
       WHERE c.${mine} = ? ORDER BY c.last_message_at DESC`).all(u.id, u.id)
-      .map((x) => ({ ...x, online: x.online && h.isOnline(x.host_id) ? 1 : 0 }));
+      .map((x) => ({ ...x, online: h.hostOnline(x.host_id) }));
   }));
 
   app.post('/conversations', auth('user'), R(async (c) => {
@@ -625,7 +630,7 @@ export function buildApi(h) {
     const otherId = c.get('user').id === conv.user_id ? conv.host_id : conv.user_id;
     const other = db.prepare('SELECT id, name, avatar, role, city, languages FROM users WHERE id = ?').get(otherId);
     const host = db.prepare('SELECT online, busy, audio_rate, video_rate FROM host_profiles WHERE user_id = ?').get(conv.host_id);
-    return { ...conv, other, host: { ...host, online: host.online && h.isOnline(conv.host_id) ? 1 : 0 },
+    return { ...conv, other, host: { ...host, online: h.hostOnline(conv.host_id) },
       chat: chatQuota(conv, c.get('user').id), otherOnline: h.isOnline(otherId) ? 1 : 0 };
   }));
 
@@ -1042,7 +1047,7 @@ export function buildApi(h) {
     hosts: one("SELECT COUNT(*) n FROM users WHERE role='host'").n,
     pendingHosts: one('SELECT COUNT(*) n FROM host_profiles WHERE approved = 0').n,
     pendingVerifications: one("SELECT COUNT(*) n FROM host_profiles hp JOIN users u ON u.id = hp.user_id WHERE hp.kyc_status = 'pending'").n,
-    onlineHosts: db.prepare('SELECT user_id FROM host_profiles WHERE online = 1').all().filter((x) => h.isOnline(x.user_id)).length,
+    onlineHosts: db.prepare('SELECT user_id FROM host_profiles WHERE online = 1').all().filter((x) => h.hostOnline(x.user_id)).length,
     liveCalls: h.liveCalls().length,
     callsToday: one("SELECT COUNT(*) n FROM calls WHERE date(created_at) = date('now')").n,
     minutesToday: Math.round(one("SELECT COALESCE(SUM(seconds),0) s FROM calls WHERE date(created_at) = date('now')").s / 60),
@@ -1097,7 +1102,7 @@ export function buildApi(h) {
 
   A.get('/hosts', R(() => db.prepare(`SELECT u.id, u.name, u.email, u.avatar, u.gender, u.city, u.languages, u.status, u.created_at,
       h.approved, h.online, h.busy, h.audio_rate, h.video_rate, h.earnings, h.total_earned, h.kyc_status, h.kyc_id_type, h.kyc_note, h.level, h.rate_level, h.level_override,
-      h.rate_custom, h.gender_verified, u.block_reason,
+      h.rate_custom, h.gender_verified, h.admin_presence, u.block_reason,
       (SELECT COUNT(*) FROM contact_violations v WHERE v.user_id = u.id) violations,
       (SELECT ROUND(AVG(stars), 1) FROM host_reviews r WHERE r.host_id = u.id) rating, (SELECT COUNT(*) FROM host_reviews r WHERE r.host_id = u.id) reviews,
       (SELECT COUNT(*) FROM calls c WHERE c.host_id = u.id AND c.status='ended') calls,
@@ -1142,6 +1147,47 @@ export function buildApi(h) {
     return { id };
   }));
 
+  // Admin changes a host's profile photo
+  A.post('/hosts/:id/avatar', R(async (c) => {
+    await c.req.parseBody().catch(() => ({})); // read the upload before any refusal, so the reply isn't lost
+    const u = db.prepare("SELECT id, avatar FROM users WHERE id = ? AND role = 'host'").get(Number(c.req.param('id')));
+    if (!u) throw bad('Host not found', 404);
+    const avatar = await saveAvatar(c, u);
+    addAlert(h, u.id, 'profile', 'Profile photo updated', 'Our team changed your profile photo.', '/host/me');
+    return { avatar };
+  }));
+
+  // Online / offline set by an admin, for one host or for all of them. 'auto' = the host decides.
+  const presenceBody = z.object({ mode: z.enum(['online', 'offline', 'auto']) });
+  A.post('/hosts/presence', R(async (c) => {
+    const { mode } = parse(presenceBody, await body(c));
+    const out = { updated: 0, waiting: 0, skipped: 0 };
+    for (const { id } of db.prepare("SELECT u.id FROM users u JOIN host_profiles hp ON hp.user_id = u.id WHERE u.status = 'active'").all()) {
+      const res = h.setAdminPresence(id, mode);
+      if (res.error) out.skipped += 1; else { out.updated += 1; if (res.waiting) out.waiting += 1; }
+    }
+    return out;
+  }));
+  A.post('/hosts/:id/presence', R(async (c) => {
+    const { mode } = parse(presenceBody, await body(c));
+    const id = Number(c.req.param('id'));
+    if (!db.prepare('SELECT 1 FROM host_profiles WHERE user_id = ?').get(id)) throw bad('Host not found', 404);
+    const res = h.setAdminPresence(id, mode);
+    if (res.error) throw bad(res.error);
+    return res;
+  }));
+
+  // One call price for every host: written to every level, and hand-set prices are cleared.
+  A.post('/hosts/rates', R(async (c) => {
+    const price = z.number().int().min(1, 'Enter a price of at least 1 coin').max(100000);
+    const f = parse(z.object({ audio_rate: price, video_rate: price }), await body(c));
+    const table = levelsTable(db).map((t) => ({ ...t, audio: f.audio_rate, video: f.video_rate }));
+    checkLevelPrices(table);
+    db.prepare('UPDATE host_profiles SET rate_custom = 0').run();
+    saveLevels(table);
+    return { hosts: db.prepare('SELECT COUNT(*) n FROM host_profiles').get().n };
+  }));
+
   A.patch('/hosts/:id', R(async (c) => {
     const id = Number(c.req.param('id'));
     if (!db.prepare('SELECT 1 FROM host_profiles WHERE user_id = ?').get(id)) throw bad('Host not found', 404);
@@ -1156,13 +1202,18 @@ export function buildApi(h) {
     if (custom_rate === false) { db.prepare('UPDATE host_profiles SET rate_custom = 0 WHERE user_id = ?').run(id); ensureLevel(h, id); }
     if (['verified', 'rejected'].includes(verification)) {
       if (verification === 'verified' && !['female', 'male', 'other'].includes(gender) && h.setting('require_host_verification') === 1) throw bad('Confirm the host\'s gender to verify them');
+      if (verification === 'verified') {
+        // no photos, no verification: both must be on file for the admin to have checked them
+        const kinds = db.prepare('SELECT kind FROM kyc_docs WHERE host_id = ?').all(id).map((d) => d.kind);
+        if (!kinds.includes('id') || !kinds.includes('selfie')) throw bad('This host has not sent an ID photo and a selfie yet, so they cannot be verified');
+      }
       if (verification === 'verified' && gender) {
         db.prepare('UPDATE users SET gender = ? WHERE id = ?').run(gender, id);
         db.prepare('UPDATE host_profiles SET gender_verified = 1 WHERE user_id = ?').run(id);
       }
       db.prepare('UPDATE host_profiles SET kyc_status = ?, kyc_note = ? WHERE user_id = ?').run(verification, verification === 'rejected' ? String(note || 'Please upload clearer photos').slice(0, 200) : null, id);
       if (verification === 'rejected') {
-        db.prepare('UPDATE host_profiles SET gender_verified = 0, online = 0 WHERE user_id = ?').run(id);
+        db.prepare('UPDATE host_profiles SET gender_verified = 0, online = 0, admin_presence = NULL WHERE user_id = ?').run(id);
         h.broadcast('host:status', { id, online: 0, busy: 0 });
       }
       // once a decision is made the ID photos aren't needed any more (keep only the result)
@@ -1181,7 +1232,7 @@ export function buildApi(h) {
     if (['active', 'blocked'].includes(status)) {
       db.prepare('UPDATE users SET status = ?, block_reason = ? WHERE id = ?').run(status, status === 'blocked' ? String(reason || '').slice(0, 200) || null : null, id);
       if (status === 'blocked') {
-        db.prepare('UPDATE host_profiles SET online = 0 WHERE user_id = ?').run(id);
+        db.prepare('UPDATE host_profiles SET online = 0, admin_presence = NULL WHERE user_id = ?').run(id);
         h.broadcast('host:status', { id, online: 0, busy: 0 });
         h.disconnectUser(id);
       }
@@ -1231,6 +1282,21 @@ export function buildApi(h) {
   const allSettings = () => Object.fromEntries(db.prepare('SELECT key, value FROM settings').all().map((s) => [s.key, Number(s.value)]));
   A.get('/settings', R(allSettings));
 
+  /** A minute must bring in at least what the host is paid for it. */
+  function checkLevelPrices(table) {
+    const perCoin = h.setting('coin_to_inr') || 0.5;
+    const loss = table.find((t) => t.audio * perCoin < t.audio_earn || t.video * perCoin < t.video_earn);
+    if (loss) throw bad(`Level ${loss.level}: the member price is worth less than what the host earns (₹${loss.audio_earn}/min audio, ₹${loss.video_earn}/min video). Raise the coin price or lower the earning in Settings.`);
+  }
+  function saveLevels(table) {
+    saveLevelsTable(db, table);
+    for (const hp of db.prepare('SELECT user_id, level_override FROM host_profiles').all()) {
+      if (hp.level_override > table.length) db.prepare('UPDATE host_profiles SET level_override = ? WHERE user_id = ?').run(table.length, hp.user_id);
+      db.prepare('UPDATE host_profiles SET level = MIN(level, ?) WHERE user_id = ?').run(table.length, hp.user_id);
+      ensureLevel(h, hp.user_id);
+      applyRate(h, hp.user_id, db.prepare('SELECT level FROM host_profiles WHERE user_id = ?').get(hp.user_id).level);
+    }
+  }
   A.get('/levels', R(() => levelsTable(db)));
   A.put('/levels', R(async (c) => {
     const money = z.number().min(0).max(100000);
@@ -1243,17 +1309,8 @@ export function buildApi(h) {
     if (table[0].level !== 1 || table[0].target !== 0) throw bad('Level 1 must start at 0');
     if (table.some((t, i) => t.level !== i + 1)) throw bad('Levels must be numbered 1, 2, 3… without gaps');
     if (table.some((t, i) => i && t.target <= table[i - 1].target)) throw bad('Each level needs a higher target than the one before');
-    const perCoin = h.setting('coin_to_inr') || 0.5;
-    const loss = table.find((t) => t.audio * perCoin < t.audio_earn || t.video * perCoin < t.video_earn);
-    if (loss) throw bad(`Level ${loss.level}: the member price is worth less than what the host earns. Raise the coin price or lower the earning.`);
-    saveLevelsTable(db, table);
-    for (const hp of db.prepare('SELECT user_id, level_override FROM host_profiles').all()) {
-      if (hp.level_override > table.length) db.prepare('UPDATE host_profiles SET level_override = ? WHERE user_id = ?').run(table.length, hp.user_id);
-      db.prepare('UPDATE host_profiles SET level = MIN(level, ?) WHERE user_id = ?').run(table.length, hp.user_id);
-      ensureLevel(h, hp.user_id);
-      const lv = db.prepare('SELECT level FROM host_profiles WHERE user_id = ?').get(hp.user_id).level;
-      applyRate(h, hp.user_id, lv);
-    }
+    checkLevelPrices(table);
+    saveLevels(table);
     return table;
   }));
 

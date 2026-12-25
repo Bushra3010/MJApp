@@ -3,12 +3,17 @@ import { test, expect, APP, apiSignup, apiLogin, adminApi, approvedHost, personP
 
 test.describe.configure({ mode: 'serial' });
 
-let admin, host, member;
+let admin, host, member, settings;
 test.beforeAll(async ({ playwright, request }) => {
   admin = await adminApi(playwright);
+  // these flows start before the host is verified; the last test covers verification
+  settings = await (await admin.get('/api/admin/settings')).json();
+  await admin.patch('/api/admin/settings', { data: { ...settings, require_host_verification: 0 } });
   host = await approvedHost(request, admin, `Hostess ${Date.now().toString(36).slice(-4)}`);
   member = await apiSignup(request, 'user', { name: 'Member Mohan' });
 });
+
+test.afterAll(async () => { await admin?.patch('/api/admin/settings', { data: settings }); });
 
 /** Opens member + host in separate browsers, both signed in, host online. */
 async function pair(browser, page, context) {
@@ -27,7 +32,6 @@ test('F05-H2 / F03-H1 / F03-H2 host goes online, chat both ways with unread badg
   await a11y(h.page, 'host: home (online)');
 
   await page.goto(`${APP.user}/app`);
-  await page.getByRole('button', { name: 'Filters' }).click();
   await page.getByRole('button', { name: 'Online', pressed: false }).click();
   await expect(page.getByRole('link', { name: `Open ${host.user.name}'s profile` })).toBeVisible();
   await expect(page.getByText('Online now')).toBeVisible();
@@ -228,11 +232,12 @@ test('Host Home tabs, call rate, calls, alerts, leaderboard, invite, account men
 
   const adminCtx = await personPage(browser, {});
   await apiLogin(adminCtx.context, 'admin', { email: 'admin@milojulo.app', password: 'admin-pass-123' });
-  await adminCtx.page.goto(`${APP.admin}/admin/hosts`);
-  await adminCtx.page.getByRole('row').filter({ hasText: host.email }).getByRole('button', { name: 'Review ID' }).click();
-  await expect(adminCtx.page.getByRole('img', { name: 'ID document' })).toBeVisible();
-  await expect(adminCtx.page.getByRole('img', { name: 'Selfie' })).toBeVisible();
-  await adminCtx.page.getByRole('button', { name: 'Verify' }).click();
+  await adminCtx.page.goto(`${APP.admin}/admin/verification`);
+  const card = adminCtx.page.locator('.vr-card').filter({ hasText: host.email });
+  await expect(card.getByRole('img', { name: 'ID document' })).toBeVisible();
+  await expect(card.getByRole('img', { name: 'Selfie' })).toBeVisible();
+  await card.getByRole('combobox').selectOption('female');
+  await card.getByRole('button', { name: 'Verify' }).click();
   await expect(adminCtx.page.getByText(`${host.user.name} verified`)).toBeVisible();
   await adminCtx.context.close();
 

@@ -19,7 +19,7 @@ const Ctx = createContext({ openRecharge: () => {}, rechargeOpen: false });
  */
 export function RechargeProvider({ children }) {
   const { user, setUser } = useAuth();
-  const { startCall } = useCall();
+  const { startCall, lowBalance, clearLowBalance } = useCall();
   const toast = useToast();
   const [state, setState] = useState(null); // { host, type, reason }
   const [cfg, setCfg] = useState(null);
@@ -29,6 +29,13 @@ export function RechargeProvider({ children }) {
 
   const openRecharge = useCallback((s = {}) => setState(s), []);
   const close = () => setState(null);
+  // a host called and the member could not answer for lack of coins
+  useEffect(() => {
+    if (!lowBalance) return;
+    const { host, type, rate } = lowBalance;
+    setState({ host, type, title: 'Insufficient balance', reason: `Your balance is insufficient to answer ${host.name}'s ${type} call. You need at least ${rate} coins.` });
+    clearLowBalance();
+  }, [lowBalance]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const buy = async (p) => {
     setBuying(p.id);
@@ -50,7 +57,7 @@ export function RechargeProvider({ children }) {
         <Sheet title="" onClose={close}>
           <div className="recharge-head">
             {state.host && <Avatar src={state.host.avatar} name={state.host.name} size={64} />}
-            <h3>{state.host ? `Connect with ${state.host.name}` : 'Add coins'}</h3>
+            <h3 id="recharge-title">{state.title || (state.host ? `Connect with ${state.host.name}` : 'Add coins')}</h3>
             <p>{state.reason || 'Not enough coins. Recharge to continue.'}</p>
             <span className="faint">Your balance: <Coins value={user?.coins} /></span>
           </div>

@@ -564,6 +564,69 @@ try {
   await uvs.ack('call:decline', { callId: hc2.callId });
   assert.equal((await decl).status, 'declined'); ok('member can decline a host’s call');
 
+  // a member short of coins still gets the call, but can't answer it
+  await req(`/admin/users/${UV.user.id}/credit`, { method: 'POST', body: { amount: -(await req('/me', {}, UV)).body.coins + 1 } }, A);
+  const poorIn = uvs.once('call:incoming'), poorEndH = hvs.once('call:ended');
+  const hc3 = await hvs.ack('call:start', { userId: UV.user.id, type: 'audio' });
+  assert.ok(hc3.ok, JSON.stringify(hc3)); assert.equal((await poorIn).callId, hc3.callId); ok('a member without enough coins still gets the host’s call');
+  const poor = await uvs.ack('call:accept', { callId: hc3.callId });
+  assert.equal(poor.code, 'LOW_BALANCE'); assert.match(poor.error, /Insufficient balance/); assert.equal(poor.coins, 1);
+  const poorEnd = await poorEndH;
+  assert.equal(poorEnd.status, 'missed'); assert.equal(poorEnd.reason, 'balance');
+  assert.equal((await req('/me', {}, UV)).body.coins, 1); ok('answering is refused with an insufficient balance message; nothing is charged');
+
+  // admin manages hosts: photo, online / offline, call rates
+  const pubHV = async () => (await req(`/hosts/${HV.user.id}`, {}, UV)).body;
+  const pres = (id, mode) => req(`/admin/hosts/${id}/presence`, { method: 'POST', body: { mode } }, A);
+  const aPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+  const aForm = (b) => { const fd = new FormData(); fd.append('photo', new Blob([b], { type: 'image/png' }), 'p.png'); return fd; };
+  const newPic = await req(`/admin/hosts/${HV.user.id}/avatar`, { method: 'POST', form: aForm(aPng) }, A);
+  assert.equal(newPic.status, 200); assert.equal((await pubHV()).avatar, newPic.body.avatar);
+  assert.equal((await fetch(base + newPic.body.avatar)).status, 200); ok('admin changes a host’s photo; members see it');
+  assert.equal((await req(`/admin/hosts/${HV.user.id}/avatar`, { method: 'POST', form: aForm(Buffer.from('not an image at all')) }, A)).status, 400);
+  assert.ok([401, 403].includes((await req(`/admin/hosts/${HV.user.id}/avatar`, { method: 'POST' }, HV)).status));
+  assert.equal((await req(`/admin/hosts/${UV.user.id}/avatar`, { method: 'POST', form: aForm(aPng) }, A)).status, 404); ok('only an admin, only a real image, only a host');
+  assert.equal((await pres(HV.user.id, 'offline')).status, 200);
+  assert.equal((await pubHV()).online, 0);
+  assert.equal((await hvs.ack('presence:set', { online: true })).code, 'ADMIN_OFFLINE'); assert.match((await uvs.ack('call:start', { hostId: HV.user.id, type: 'audio' })).error, /offline/); ok('admin sets a host offline; the host cannot switch back on');
+  assert.equal((await pres(HV.user.id, 'online')).body.online, 1);
+  assert.equal((await pubHV()).online, 1); ok('admin sets a host online');
+  await hvs.ack('presence:set', { online: false });
+  assert.equal((await pubHV()).online, 0); assert.equal((await req('/admin/hosts', {}, A)).body.find((x) => x.id === HV.user.id).admin_presence, null); ok('a host can still stop taking calls');
+  // set online with the app closed: shown online only while a call can really ring the phone
+  const HP = (await signup({ name: 'Push Host' }, 'host')).body;
+  assert.match((await pres(HP.user.id, 'online')).body.error, /Approve/);
+  await req(`/admin/hosts/${HP.user.id}`, { method: 'PATCH', body: { approved: true } }, A);
+  let hpr = (await pres(HP.user.id, 'online')).body;
+  assert.equal(hpr.online, 0); assert.equal(hpr.waiting, true); assert.equal((await req(`/hosts/${HP.user.id}`, {}, UV)).body.online, 0); ok('a host whose app is closed and gets no notifications waits: online as soon as the app opens');
+  let hps = await sock(HP); await sleep(200);
+  assert.equal((await req(`/hosts/${HP.user.id}`, {}, UV)).body.online, 1); ok('…and is online once the app opens');
+  const pk = crypto.createECDH('prime256v1'); pk.generateKeys();
+  const subRes = await req('/push/subscribe', { method: 'POST', body: { endpoint: 'https://push.example.com/hp', keys: { p256dh: pk.getPublicKey().toString('base64url'), auth: crypto.randomBytes(16).toString('base64url') } } }, HP);
+  assert.equal(subRes.status, 200, JSON.stringify(subRes.body));
+  hps.close(); await sleep(9000);
+  assert.equal((await req(`/hosts/${HP.user.id}`, {}, UV)).body.online, 1); ok('with call notifications on, the host stays online after closing the app');
+  await req(`/admin/users/${UV.user.id}/credit`, { method: 'POST', body: { amount: 500 } }, A);
+  const away = await uvs.ack('call:start', { hostId: HP.user.id, type: 'audio' });
+  assert.ok(away.ok, JSON.stringify(away));
+  const late = new Promise((res) => { const ws = new WebSocket(`ws://localhost:${PORT}/ws`, { headers: { authorization: `Bearer ${HP.token}`, 'x-mj-app': 'host' } }); ws.on('message', (m) => { const x = JSON.parse(m); if (x.e === 'call:incoming') { res(x.d); ws.close(); } }); });
+  assert.equal((await late).callId, away.callId); ok('opening the app from the notification shows the ringing call');
+  uvs.emit('call:end', { callId: away.callId }); await sleep(300);
+  // everyone at once
+  const all = (await req('/admin/hosts/presence', { method: 'POST', body: { mode: 'offline' } }, A)).body;
+  assert.ok(all.updated >= 2); assert.ok((await req('/hosts', {}, UV)).body.every((x) => !x.online)); ok('admin sets all hosts offline');
+  await req('/admin/hosts/presence', { method: 'POST', body: { mode: 'online' } }, A);
+  assert.equal((await pubHV()).online, 1); ok('admin sets all hosts online');
+  await req('/admin/hosts/presence', { method: 'POST', body: { mode: 'auto' } }, A);
+  assert.ok((await req('/admin/hosts', {}, A)).body.every((x) => x.admin_presence === null)); ok('admin hands the choice back to the hosts');
+  // rates
+  const lvBefore = (await req('/admin/levels', {}, A)).body;
+  assert.equal((await req('/admin/hosts/rates', { method: 'POST', body: { audio_rate: 1, video_rate: 1 } }, A)).status, 400);
+  assert.equal((await req('/admin/hosts/rates', { method: 'POST', body: { audio_rate: 11, video_rate: 22 } }, A)).status, 200);
+  assert.ok((await req('/admin/hosts', {}, A)).body.every((x) => x.audio_rate === 11 && x.video_rate === 22));
+  assert.deepEqual((await req('/config', {}, UV)).body.callRates, { audio: 11, video: 22 }); ok('admin sets one call rate for all hosts; a price below what hosts earn is refused');
+  await req('/admin/levels', { method: 'PUT', body: lvBefore }, A);
+
   // host photos & videos
   const gpng = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...new Array(200).fill(1)]);
   const mp4 = new Uint8Array(4_000_000); mp4.set([0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d]); mp4[3_999_999] = 7;
@@ -680,6 +743,10 @@ try {
   const hks = await sock(HK);
   assert.equal((await hks.ack('presence:set', { online: true })).code, 'NEEDS_VERIFICATION'); ok('an approved host must verify identity before going online');
   assert.match((await req(`/admin/hosts/${HK.user.id}`, { method: 'PATCH', body: { verification: 'verified' } }, A)).body.error, /gender/); ok('admin must confirm gender to verify');
+  assert.match((await req(`/admin/hosts/${HK.user.id}`, { method: 'PATCH', body: { verification: 'verified', gender: 'female' } }, A)).body.error, /ID photo and a selfie/); ok('no photos, no verification');
+  assert.match((await req(`/admin/hosts/${HK.user.id}/presence`, { method: 'POST', body: { mode: 'online' } }, A)).body.error, /verified first/); ok('admin cannot put an unverified host online');
+  const kfd = new FormData(); kfd.append('idType', 'pan'); for (const k of ['id', 'selfie']) kfd.append(k, new Blob([vpng], { type: 'image/png' }), `${k}.png`);
+  assert.equal((await req('/host/verification', { method: 'POST', form: kfd }, HK)).status, 200);
   await req(`/admin/hosts/${HK.user.id}`, { method: 'PATCH', body: { verification: 'verified', gender: 'female' } }, A);
   assert.equal((await hks.ack('presence:set', { online: true })).online, 1);
   const hkPub = (await req(`/hosts/${HK.user.id}`, {}, U)).body;

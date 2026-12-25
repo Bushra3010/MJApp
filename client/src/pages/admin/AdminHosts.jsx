@@ -1,34 +1,22 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { api } from '../../lib/api.js';
 import { useToast } from '../../lib/toast.jsx';
 import Avatar from '../../components/Avatar.jsx';
 import Coins from '../../components/Coins.jsx';
 import Sheet from '../../components/Sheet.jsx';
+import { useAuth } from '../../lib/auth.jsx';
+import { preparePhoto } from '../../lib/image.js';
 
 export default function AdminHosts() {
   const toast = useToast();
   const [rows, setRows] = useState(null);
   const [adding, setAdding] = useState(false);
-  const [review, setReview] = useState(null); // { host, id, selfie } object URLs while reviewing verification
-  const [gender, setGender] = useState('');
+  const [rates, setRates] = useState(null); // 'all' or a host: whose call price is being changed
+  const [busy, setBusy] = useState(false);
+  const { socket } = useAuth();
   const [levels, setLevels] = useState([]);
   useEffect(() => { api('/admin/levels').then(setLevels).catch(() => {}); }, []);
-  const openReview = async (h) => {
-    const get = async (kind) => {
-      const r = await fetch(`/api/admin/hosts/${h.id}/verification/${kind}`, { credentials: 'same-origin' });
-      return r.ok ? URL.createObjectURL(await r.blob()) : null;
-    };
-    setGender(h.gender || '');
-    setReview({ host: h, id: await get('id'), selfie: await get('selfie') });
-  };
-  const closeReview = () => { if (review) { [review.id, review.selfie].forEach((u) => u && URL.revokeObjectURL(u)); } setReview(null); };
-  const decide = async (verification) => {
-    const note = verification === 'rejected' ? prompt('Reason shown to the host', 'Photo is blurry — please upload a clearer one') : null;
-    if (verification === 'rejected' && note === null) return;
-    if (verification === 'verified' && !gender) { toast("Confirm the host's gender from the ID first", 'error'); return; }
-    await patch(review.host, { verification, note, gender: verification === 'verified' ? gender : undefined }, verification === 'verified' ? `${review.host.name} verified` : 'Verification rejected');
-    closeReview();
-  };
   const bonus = async (h) => {
     const v = prompt(`Bonus coins for ${h.name}`, '100');
     if (!v) return;
@@ -42,17 +30,50 @@ export default function AdminHosts() {
     if (typed.trim().toUpperCase() !== 'DELETE') { toast('Not deleted — type DELETE to confirm', 'error'); return; }
     try { await api(`/admin/users/${u.id}`, { method: 'DELETE' }); toast(`${u.name} deleted`, 'success'); load(); } catch (e) { toast(e.message, 'error'); }
   };
-  const setPrice = async (h) => {
-    const v = prompt(`Member price for ${h.name}: video coins/min`, String(h.video_rate));
-    if (v === null) return;
-    const a = prompt('Audio coins/min', String(h.audio_rate));
-    if (a === null) return;
-    patch(h, { video_rate: Number(v), audio_rate: Number(a) }, 'Custom price saved');
-  };
   const KYC = { none: ['—', 'chip-grey'], pending: ['Review', 'chip-amber'], verified: ['Verified', 'chip-green'], rejected: ['Rejected', 'chip-red'] };
   const [f, setF] = useState({ name: '', email: '', password: '', city: '', languages: 'Hindi,English', gender: 'female' });
   const load = () => api('/admin/hosts').then(setRows);
   useEffect(() => { load(); }, []);
+  useEffect(() => {
+    const on = (x) => setRows((rs) => rs?.map((h) => (h.id === x.id && x.online !== undefined ? { ...h, online: x.online, busy: x.busy } : h)));
+    socket?.on('host:status', on);
+    return () => socket?.off('host:status', on);
+  }, [socket]);
+
+  // ---- online / offline ----
+  const setPresence = async (h, mode) => {
+    try {
+      const x = await api(`/admin/hosts/${h.id}/presence`, { method: 'POST', body: { mode } });
+      toast(mode === 'auto' ? `${h.name} decides again` : mode === 'offline' ? `${h.name} is offline` : x.waiting ? `Saved. ${h.name} shows online as soon as they open the app` : `${h.name} is online`, x.waiting ? 'info' : 'success');
+      load();
+    } catch (e) { toast(e.message, 'error'); }
+  };
+  const setAll = async (mode) => {
+    const q = { online: 'Set ALL hosts online?', offline: 'Set ALL hosts offline? They cannot go online again until you change this.', auto: 'Let every host decide for themselves again?' }[mode];
+    if (!confirm(q)) return;
+    setBusy(true);
+    try {
+      const x = await api('/admin/hosts/presence', { method: 'POST', body: { mode } });
+      toast([`${x.updated} hosts updated`, x.waiting && `${x.waiting} show online when they open the app`, x.skipped && `${x.skipped} skipped (not approved or not verified)`].filter(Boolean).join(' · '), 'success');
+      load();
+    } catch (e) { toast(e.message, 'error'); } finally { setBusy(false); }
+  };
+
+  // ---- profile photo ----
+  const fileRef = useRef(null);
+  const photoFor = useRef(null);
+  const pickPhoto = (h) => { photoFor.current = h; fileRef.current.click(); };
+  const onPhoto = async (e) => {
+    const file = e.target.files?.[0]; e.target.value = '';
+    const h = photoFor.current;
+    if (!file || !h) return;
+    try {
+      const blob = await preparePhoto(file);
+      const fd = new FormData(); fd.append('photo', blob, blob.type === 'image/webp' ? 'photo.webp' : 'photo.jpg');
+      await api(`/admin/hosts/${h.id}/avatar`, { method: 'POST', form: fd });
+      toast(`${h.name}'s photo changed`, 'success'); load();
+    } catch (err) { toast(err.message, 'error'); }
+  };
 
   const patch = async (h, body, msg) => {
     try { await api(`/admin/hosts/${h.id}`, { method: 'PATCH', body }); if (msg) toast(msg, 'success'); load(); } catch (e) { toast(e.message, 'error'); }
@@ -67,16 +88,26 @@ export default function AdminHosts() {
   return (
     <>
       <div className="admin-top"><h1>Hosts</h1><div className="spacer" /><button className="btn btn-primary btn-sm" onClick={() => setAdding(true)}>+ Add host</button></div>
+      <input ref={fileRef} type="file" accept="image/*" hidden onChange={onPhoto} aria-label="Host photo file" />
+      <div className="card host-tools">
+        <b>All hosts</b>
+        <button className="btn btn-green btn-sm" disabled={busy} onClick={() => setAll('online')}>All online</button>
+        <button className="btn btn-outline btn-sm" disabled={busy} onClick={() => setAll('offline')}>All offline</button>
+        <button className="btn btn-outline btn-sm" disabled={busy} onClick={() => setAll('auto')}>Hosts decide</button>
+        <div className="spacer" />
+        <button className="btn btn-primary btn-sm" onClick={() => setRates('all')}>Call rates for all</button>
+      </div>
       {!rows ? <div className="spinner" /> : (
         <div className="card table-wrap" tabIndex={0} role="region" aria-label="Table"><table className="t">
-          <thead><tr><th>Host</th><th>Status</th><th>Verification</th><th>Level</th><th>Member price (video · audio)</th><th>Rating</th><th>Calls</th><th>Minutes</th><th>Balance</th><th /></tr></thead>
+          <thead><tr><th>Host</th><th>Status</th><th>Online</th><th>Verification</th><th>Level</th><th>Member price (video · audio)</th><th>Rating</th><th>Calls</th><th>Minutes</th><th>Balance</th><th /></tr></thead>
           <tbody>{rows.map((h) => (
             <tr key={h.id}>
-              <td><div className="row"><Avatar src={h.avatar} name={h.name} size={34} online={!!h.online} busy={!!h.busy} /><div><b>{h.name}</b><div className="faint">{h.email}</div></div></div></td>
+              <td><div className="row"><button className="photo-btn" onClick={() => pickPhoto(h)} title="Change photo" aria-label={`Change ${h.name}'s photo`}><Avatar src={h.avatar} name={h.name} size={40} online={!!h.online} busy={!!h.busy} /><span>Edit</span></button><div><b>{h.name}</b><div className="faint">{h.email}</div></div></div></td>
               <td>{!h.approved ? <span className="chip chip-amber">pending</span> : h.status === 'blocked' ? <span className="chip chip-red" title={h.block_reason || ''}>blocked</span>
                 : h.busy ? <span className="chip chip-amber">on call</span> : h.online ? <span className="chip chip-green">online</span> : <span className="chip chip-grey">offline</span>}</td>
+              <td><Presence h={h} onChange={(mode) => setPresence(h, mode)} /></td>
               <td>{h.kyc_status === 'pending'
-                ? <button className="btn btn-sm btn-primary" onClick={() => openReview(h)}>Review ID</button>
+                ? <Link className="chip chip-amber" to="/admin/verification">Waiting: open Verification</Link>
                 : <span className={`chip ${(KYC[h.kyc_status] || KYC.none)[1]}`} title={h.kyc_note || ''}>{(KYC[h.kyc_status] || KYC.none)[0]}{h.gender_verified ? ` · ${h.gender}` : ''}</span>}
                 {h.violations > 0 && <div><span className="chip chip-red" title="Tried to share contact details">⚠ {h.violations} contact</span></div>}</td>
               <td>
@@ -88,7 +119,8 @@ export default function AdminHosts() {
               <td style={{ whiteSpace: 'nowrap' }}>
                 {h.video_rate} · {h.audio_rate}
                 {h.rate_custom ? <> <span className="chip chip-amber">custom</span> <button className="link" style={{ fontSize: 12 }} onClick={() => patch(h, { custom_rate: false }, 'Back to level prices')}>reset</button></>
-                  : <> <button className="link" style={{ fontSize: 12 }} onClick={() => setPrice(h)}>edit</button></>}
+                  : null}
+                {' '}<button className="link" style={{ fontSize: 12 }} onClick={() => setRates(h)} aria-label={`Change ${h.name}'s call rate`}>edit</button>
               </td>
               <td>{h.reviews > 0 ? <>★ {h.rating} <span className="faint">({h.reviews})</span></> : <span className="faint">—</span>}</td>
               <td>{h.calls}</td>
@@ -103,30 +135,10 @@ export default function AdminHosts() {
                 <button className="btn btn-danger btn-sm" onClick={() => remove(h)}>Delete</button>
               </div></td>
             </tr>))}
-            {rows.length === 0 && <tr><td colSpan={10} className="faint">No hosts yet</td></tr>}
+            {rows.length === 0 && <tr><td colSpan={11} className="faint">No hosts yet</td></tr>}
           </tbody></table></div>
       )}
-      {review && (
-        <Sheet title={`Verify ${review.host.name}`} onClose={closeReview}>
-          <p className="faint" style={{ marginBottom: 10 }}>ID type: <b>{review.host.kyc_id_type || '—'}</b>. Check the name and face match, the ID looks genuine, and the gender on the ID matches the profile.</p>
-          <div className="kyc-grid" style={{ marginBottom: 14 }}>
-            <figure style={{ margin: 0 }}>{review.id ? <img src={review.id} alt="ID document" style={{ width: '100%', borderRadius: 10 }} /> : <p className="faint">No ID photo</p>}<figcaption className="faint">ID</figcaption></figure>
-            <figure style={{ margin: 0 }}>{review.selfie ? <img src={review.selfie} alt="Selfie" style={{ width: '100%', borderRadius: 10 }} /> : <p className="faint">No selfie</p>}<figcaption className="faint">Selfie</figcaption></figure>
-          </div>
-          <div className="field">
-            <label htmlFor="vg">Gender on the ID</label>
-            <select id="vg" className="input" value={gender} onChange={(e) => setGender(e.target.value)}>
-              <option value="">Choose…</option><option value="female">Female</option><option value="male">Male</option><option value="other">Other</option>
-            </select>
-            {review.host.gender && gender && gender !== review.host.gender && <span className="faint" style={{ color: 'var(--amber)' }}>Profile says {review.host.gender} — the profile will be corrected to {gender}.</span>}
-          </div>
-          <div className="row" style={{ gap: 8 }}>
-            <button className="btn btn-outline" style={{ flex: 1 }} onClick={() => decide('rejected')}>Reject</button>
-            <button className="btn btn-green" style={{ flex: 1 }} onClick={() => decide('verified')}>Verify</button>
-          </div>
-          <p className="faint" style={{ marginTop: 10 }}>Photos are deleted automatically once the host is verified.</p>
-        </Sheet>
-      )}
+      {rates && <RatesSheet host={rates === 'all' ? null : rates} levels={levels} onClose={() => setRates(null)} onSaved={() => { setRates(null); load(); }} />}
       {adding && (
         <Sheet title="Add a host" onClose={() => setAdding(false)}>
           <form onSubmit={create}>
@@ -141,5 +153,47 @@ export default function AdminHosts() {
         </Sheet>
       )}
     </>
+  );
+}
+
+/** On / off as members see it. Once an admin has chosen, the host's own button no longer turns it back on. */
+function Presence({ h, onChange }) {
+  const on = h.admin_presence === 'online' || (h.admin_presence !== 'offline' && !!h.online);
+  return (
+    <div className="presence">
+      <button className={`a-switch ${on ? 'on' : ''}`} role="switch" aria-checked={on} aria-label={`${h.name} online`} onClick={() => onChange(on ? 'offline' : 'online')} />
+      {h.admin_presence
+        ? <span className="faint">{h.admin_presence === 'online' && !h.online ? 'waiting for app' : 'set by you'} · <button className="link" onClick={() => onChange('auto')}>undo</button></span>
+        : <span className="faint">host decides</span>}
+    </div>
+  );
+}
+
+/** What members pay per minute: for one host, or the same price for everyone. */
+function RatesSheet({ host, levels, onClose, onSaved }) {
+  const toast = useToast();
+  const [audio, setAudio] = useState(String(host ? host.audio_rate : levels[0]?.audio ?? ''));
+  const [video, setVideo] = useState(String(host ? host.video_rate : levels[0]?.video ?? ''));
+  const [saving, setSaving] = useState(false);
+  const save = async (e) => {
+    e.preventDefault();
+    const body = { audio_rate: Number(audio), video_rate: Number(video) };
+    setSaving(true);
+    try {
+      if (host) await api(`/admin/hosts/${host.id}`, { method: 'PATCH', body });
+      else await api('/admin/hosts/rates', { method: 'POST', body });
+      toast(host ? `${host.name}'s call rate saved` : 'Call rate saved for all hosts', 'success');
+      onSaved();
+    } catch (err) { toast(err.message, 'error'); setSaving(false); }
+  };
+  return (
+    <Sheet title={host ? `Call rate: ${host.name}` : 'Call rate for all hosts'} onClose={onClose}>
+      <form onSubmit={save}>
+        <div className="field"><label htmlFor="r-audio">Audio call (coins per minute)</label><input id="r-audio" className="input" type="number" min={1} step={1} required value={audio} onChange={(e) => setAudio(e.target.value)} /></div>
+        <div className="field"><label htmlFor="r-video">Video call (coins per minute)</label><input id="r-video" className="input" type="number" min={1} step={1} required value={video} onChange={(e) => setVideo(e.target.value)} /></div>
+        <p className="faint" style={{ marginBottom: 12 }}>{host ? 'Only this host. A call already running keeps its old price.' : 'Every host gets this price at every level, and prices set for single hosts are replaced. '}{!host && <>Different prices per level and what hosts earn are in <Link to="/admin/settings">Settings</Link>.</>}</p>
+        <button className="btn btn-primary btn-block" disabled={saving}>Save rate</button>
+      </form>
+    </Sheet>
   );
 }

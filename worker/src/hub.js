@@ -180,11 +180,49 @@ export class Hub extends DurableObject {
     return { id: u.id, name: u.name, avatar: u.avatar, city: u.city, languages: u.languages, gender: u.gender || null, age, created_at: u.created_at, online: this.isOnline(u.id) ? 1 : 0, isNew };
   }
 
+  /** Can a call reach this host now: the app is open, or the phone gets call notifications. */
+  canRing(hostId) {
+    return this.isOnline(hostId) || !!this.db.prepare('SELECT 1 FROM push_subscriptions WHERE user_id = ?').get(hostId);
+  }
+
+  /** 1 when members should see this host as online. Set online by an admin, a host stays online with the app closed while calls can still ring their phone. */
+  hostOnline(hostId) {
+    const hp = this.db.prepare('SELECT online, admin_presence FROM host_profiles WHERE user_id = ?').get(hostId);
+    if (!hp?.online) return 0;
+    return (hp.admin_presence === 'online' ? this.canRing(hostId) : this.isOnline(hostId)) ? 1 : 0;
+  }
+
+  /** Why this host may not go online, or null. */
+  onlineProblem(hostId) {
+    const hp = this.db.prepare('SELECT hp.approved, hp.kyc_status, u.status FROM host_profiles hp JOIN users u ON u.id = hp.user_id WHERE hp.user_id = ?').get(hostId);
+    if (!hp) return 'Host not found';
+    if (hp.status !== 'active') return 'This host is blocked';
+    if (!hp.approved) return 'Approve this host first';
+    if (this.setting('require_host_verification') === 1 && hp.kyc_status !== 'verified') return 'This host must be verified first';
+    return null;
+  }
+
+  /** Admin sets a host online or offline, or hands the choice back to the host ('auto'). Returns { online, waiting } or { error }. */
+  setAdminPresence(hostId, mode) {
+    if (mode === 'online') {
+      const error = this.onlineProblem(hostId);
+      if (error) return { error };
+    }
+    const connected = this.isOnline(hostId);
+    const before = this.db.prepare('SELECT online FROM host_profiles WHERE user_id = ?').get(hostId)?.online;
+    const online = mode === 'online' ? 1 : mode === 'offline' ? 0 : before && connected ? 1 : 0;
+    this.setHostFlags(hostId, { admin_presence: mode === 'auto' ? null : mode, online });
+    if (online && connected) onlineStart(this, hostId); else onlineStop(this, hostId);
+    this.emitTo(hostId, 'host:profile', safeHost(this.db.prepare('SELECT * FROM host_profiles WHERE user_id = ?').get(hostId)));
+    const shown = this.hostOnline(hostId);
+    return { online: shown, waiting: mode === 'online' && !shown }; // waiting: shows online as soon as the host opens the app
+  }
+
   setHostFlags(hostId, fields) {
     for (const [k, v] of Object.entries(fields)) this.db.prepare(`UPDATE host_profiles SET ${k} = ? WHERE user_id = ?`).run(v, hostId);
     const hp = this.db.prepare('SELECT online, busy FROM host_profiles WHERE user_id = ?').get(hostId);
     if (!hp) return;
-    this.broadcast('host:status', { id: hostId, online: hp.online && this.isOnline(hostId) ? 1 : 0, busy: hp.busy });
+    this.broadcast('host:status', { id: hostId, online: this.hostOnline(hostId), busy: hp.busy });
   }
 
   // ---------- entry ----------
@@ -234,7 +272,8 @@ export class Hub extends DurableObject {
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
     // a member counts as "just came online" only if they had no open app and weren't in the reconnect grace period
-    const cameOnline = u.role === 'user' && !this.isOnline(u.id) && !this.db.prepare('SELECT 1 FROM timers WHERE key = ?').get(`offline:${u.id}`);
+    const wasAway = !this.isOnline(u.id) && !this.db.prepare('SELECT 1 FROM timers WHERE key = ?').get(`offline:${u.id}`);
+    const cameOnline = u.role === 'user' && wasAway;
     this.ctx.acceptWebSocket(server, [`u:${u.id}`]);
     server.serializeAttachment({ id: u.id, role: u.role });
     this.db.prepare('DELETE FROM timers WHERE key = ?').run(`offline:${u.id}`);
@@ -243,6 +282,13 @@ export class Hub extends DurableObject {
     if (u.role === 'host') {
       const hp = this.db.prepare('SELECT online, busy FROM host_profiles WHERE user_id = ?').get(u.id);
       this.broadcast('host:status', { id: u.id, online: hp?.online ? 1 : 0, busy: hp?.busy || 0 });
+      if (hp?.online) onlineStart(this, u.id);
+      // opened from a call notification: show the call that is still ringing
+      const c = wasAway && this.db.prepare("SELECT * FROM live_calls WHERE host_id = ? AND status = 'ringing' AND from_host = 0").get(u.id);
+      if (c) {
+        const m = this.db.prepare('SELECT id, name, avatar FROM users WHERE id = ?').get(c.user_id);
+        this.send(server, { t: 'ev', e: 'call:incoming', d: { callId: c.id, type: c.type, rate: c.rate, freeTrialMs: c.free_trial_ms || 0, from: m } });
+      }
     }
     return new Response(null, { status: 101, webSocket: client });
   }
@@ -279,12 +325,14 @@ export class Hub extends DurableObject {
     switch (e) {
       case 'presence:set': {
         if (u.role !== 'host') return { error: 'Only hosts' };
-        const hp = db.prepare('SELECT approved, kyc_status FROM host_profiles WHERE user_id = ?').get(u.id);
+        const hp = db.prepare('SELECT approved, kyc_status, admin_presence FROM host_profiles WHERE user_id = ?').get(u.id);
+        if (d.online && hp?.admin_presence === 'offline') return { error: 'Our team has set you offline for now. Please contact support.', code: 'ADMIN_OFFLINE' };
         if (d.online && !hp?.approved) return { error: 'Your profile is waiting for admin approval' };
         if (d.online && this.setting('require_host_verification') === 1 && hp.kyc_status !== 'verified') {
           return { error: hp.kyc_status === 'pending' ? 'Your identity verification is under review. You can go online once it is approved.' : 'Complete identity verification (Account → Verification) before going online.', code: 'NEEDS_VERIFICATION' };
         }
-        this.setHostFlags(u.id, { online: d.online ? 1 : 0 });
+        // a host can always stop taking calls, even when an admin put them online
+        this.setHostFlags(u.id, { online: d.online ? 1 : 0, ...(!d.online && hp.admin_presence === 'online' ? { admin_presence: null } : {}) });
         if (d.online) { ensureLevel(this, u.id); onlineStart(this, u.id); } else onlineStop(this, u.id);
         return { ok: true, online: d.online ? 1 : 0 };
       }
@@ -340,7 +388,7 @@ export class Hub extends DurableObject {
     if (h && type === 'audio' && !h.accept_audio) return { error: `${h.name} isn't taking audio calls right now. Try a video call.` };
     if (!h || !h.approved || h.status !== 'active') return { error: 'Host not available' };
     if (db.prepare('SELECT 1 FROM blocks WHERE (blocker_id=? AND blocked_id=?) OR (blocker_id=? AND blocked_id=?)').get(u.id, hostId, hostId, u.id)) return { error: 'Host not available' };
-    if (!h.online || !this.isOnline(hostId)) return { error: `${h.name} is offline right now` };
+    if (!this.hostOnline(hostId)) return { error: `${h.name} is offline right now` };
     if (h.busy || db.prepare('SELECT 1 FROM live_calls WHERE host_id = ?').get(hostId)) return { error: `${h.name} is on another call. Try again in a bit.` };
     const rate = type === 'video' ? h.video_rate : h.audio_rate;
     const trialMs = this.freeTrialAvailable(u, device) ? this.setting('free_trial_seconds') * 1000 : 0;
@@ -371,7 +419,7 @@ export class Hub extends DurableObject {
     if (db.prepare('SELECT 1 FROM live_calls WHERE user_id = ?').get(userId)) return { error: `${m.name} is on another call. Try again in a bit.` };
     ensureLevel(this, u.id);
     const rate = type === 'video' ? hp.video_rate : hp.audio_rate;
-    if (m.coins < rate) return { error: `${m.name} doesn't have enough coins for a ${type} call right now. Send a chat instead.`, code: 'MEMBER_LOW_BALANCE' };
+    // a member without enough coins still gets the call; answering it asks them to recharge (see acceptCall)
     const callId = Number(db.prepare('INSERT INTO calls (user_id, host_id, type, rate) VALUES (?,?,?,?)').run(userId, u.id, type, rate).lastInsertRowid);
     db.prepare(`INSERT INTO live_calls (id, user_id, host_id, type, rate, status, ring_deadline_ms, user_name, host_name, free_trial_ms, from_host)
       VALUES (?,?,?,?,?, 'ringing', ?, ?, ?, 0, 1)`).run(callId, userId, u.id, type, rate, Date.now() + RING_MS, m.name, u.name);
@@ -385,6 +433,13 @@ export class Hub extends DurableObject {
   acceptCall(u, callId) {
     const c = this.db.prepare('SELECT * FROM live_calls WHERE id = ?').get(callId);
     if (!c || (c.from_host ? c.user_id : c.host_id) !== u.id || c.status !== 'ringing') return { error: 'Call no longer available' };
+    if (c.from_host) {
+      const { coins } = this.db.prepare('SELECT coins FROM users WHERE id = ?').get(c.user_id);
+      if (coins < c.rate) {
+        this.endCall(c.id, 'balance');
+        return { error: `Insufficient balance. You need at least ${c.rate} coins for this ${c.type} call.`, code: 'LOW_BALANCE', rate: c.rate, coins };
+      }
+    }
     const now = Date.now();
     let trialMs = c.free_trial_ms || 0;
     if (trialMs) {
@@ -525,7 +580,11 @@ export class Hub extends DurableObject {
       if (t.kind === 'offline' && !this.isOnline(t.ref)) {
         for (const c of this.db.prepare('SELECT id FROM live_calls WHERE user_id = ? OR host_id = ?').all(t.ref, t.ref)) this.endCall(c.id, 'disconnected');
         const u = this.db.prepare('SELECT role FROM users WHERE id = ?').get(t.ref);
-        if (u?.role === 'host') { this.setHostFlags(t.ref, { online: 0 }); onlineStop(this, t.ref); }
+        if (u?.role === 'host') {
+          const kept = this.db.prepare('SELECT admin_presence FROM host_profiles WHERE user_id = ?').get(t.ref)?.admin_presence === 'online';
+          this.setHostFlags(t.ref, kept ? {} : { online: 0 });
+          onlineStop(this, t.ref);
+        }
         if (u?.role === 'user') this.toHosts('customer:offline', { id: t.ref });
         this.db.prepare("UPDATE users SET last_seen_at = datetime('now') WHERE id = ?").run(t.ref);
       }
