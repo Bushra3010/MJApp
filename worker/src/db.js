@@ -24,6 +24,24 @@ export function makeDb(storage) {
   return db;
 }
 
+/**
+ * First id in `table` created at or after `time` ('YYYY-MM-DD HH:MM:SS'), or one past the last id. Ids grow with
+ * created_at, so a binary search finds it in a few reads, and "since today" queries can start there instead of reading the whole table.
+ */
+export function firstIdSince(db, table, time) {
+  const last = db.prepare(`SELECT id, created_at FROM ${table} ORDER BY id DESC LIMIT 1`).get();
+  if (!last) return 1;
+  if (last.created_at < time) return last.id + 1;
+  let lo = db.prepare(`SELECT id FROM ${table} ORDER BY id LIMIT 1`).get().id;
+  let hi = last.id;
+  while (lo < hi) {
+    const mid = Math.floor((lo + hi) / 2);
+    const row = db.prepare(`SELECT id, created_at FROM ${table} WHERE id >= ? ORDER BY id LIMIT 1`).get(mid);
+    if (row.created_at >= time) hi = mid; else lo = row.id + 1;
+  }
+  return lo;
+}
+
 const SCHEMA = [
   // v1 — full schema
   `CREATE TABLE IF NOT EXISTS users (
@@ -292,6 +310,12 @@ const SCHEMA = [
     ON CONFLICT(key) DO UPDATE SET value = excluded.value;`,
   // v14 — admin control of a host's online status: NULL = the host decides, 'online' / 'offline' = set by an admin
   `ALTER TABLE host_profiles ADD COLUMN admin_presence TEXT;`,
+  // v15 — indexes for queries that read whole tables (Cloudflare counts every row read)
+  `CREATE INDEX IF NOT EXISTS idx_push_user ON push_subscriptions(user_id);
+  CREATE INDEX IF NOT EXISTS idx_blocks_blocked ON blocks(blocked_id);
+  CREATE INDEX IF NOT EXISTS idx_txn_purchase ON transactions(kind, amount) WHERE kind = 'purchase';
+  CREATE INDEX IF NOT EXISTS idx_payments_paid ON payments(paid_at) WHERE status = 'paid';
+  CREATE INDEX IF NOT EXISTS idx_messages_unread ON messages(conversation_id, sender_id) WHERE read_at IS NULL;`,
 ];
 
 export const DEFAULT_SETTINGS = {

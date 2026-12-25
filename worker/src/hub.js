@@ -141,6 +141,15 @@ export class Hub extends DurableObject {
   send(ws, msg) { try { ws.send(JSON.stringify(msg)); } catch { /* closed */ } }
   emitTo(userId, e, d) { for (const ws of this.socketsOf(userId)) this.send(ws, { t: 'ev', e, d }); }
   broadcast(e, d) { for (const ws of this.ctx.getWebSockets()) if (ws.readyState === 1) this.send(ws, { t: 'ev', e, d }); }
+  /** Ids of members with the app open. */
+  onlineMembers() {
+    const ids = new Set();
+    for (const ws of this.ctx.getWebSockets()) {
+      const who = ws.readyState === 1 && ws.deserializeAttachment();
+      if (who?.role === 'user') ids.add(who.id);
+    }
+    return [...ids];
+  }
   disconnectUser(userId) { for (const ws of this.ctx.getWebSockets(`u:${userId}`)) { try { ws.close(4001, 'signed out'); } catch { /* */ } } }
 
   pushTo(userId, payload, opts = {}) {

@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../../lib/api.js';
+import { poll } from '../../lib/poll.js';
 import { useAuth } from '../../lib/auth.jsx';
 import { emitAck } from '../../lib/socket.js';
 import { useToast } from '../../lib/toast.jsx';
@@ -125,7 +126,7 @@ function MyPage() {
 
 function StatsTab() {
   const [s, setS] = useState(null);
-  useEffect(() => { api('/host/stats').then(setS); const t = setInterval(() => api('/host/stats').then(setS), 60_000); return () => clearInterval(t); }, []);
+  useEffect(() => { api('/host/stats').then(setS); return poll(() => api('/host/stats').then(setS), 120_000); }, []);
   if (!s) return <div className="spinner" />;
   const toWithdraw = Math.max(0, s.minWithdraw - s.profile.earnings);
   const mins = Math.round(s.onlineSecondsToday / 60);

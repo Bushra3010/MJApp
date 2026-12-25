@@ -2,7 +2,7 @@
 import { Hono } from 'hono';
 import { setCookie, deleteCookie } from 'hono/cookie';
 import { z } from 'zod';
-import { coinPacks, publicUser, safeHost } from './db.js';
+import { coinPacks, publicUser, safeHost, firstIdSince } from './db.js';
 import { hashPassword, verifyPassword, signJwt, randomToken, randomHex, sha256Hex, safeEqual } from './crypto.js';
 import { vapidKeys } from './push.js';
 import { verifySupabaseSession, supabaseProviders } from './supabase.js';
@@ -429,6 +429,7 @@ export function buildApi(h) {
     if (hasPassword ? !(await verifyPassword(password, u.password_hash)) : confirm !== 'DELETE') throw bad(hasPassword ? 'Password is wrong' : 'Type DELETE to confirm');
     for (const lc of db.prepare('SELECT id FROM live_calls WHERE user_id = ? OR host_id = ?').all(u.id, u.id)) h.endCall(lc.id, 'disconnected');
     h.disconnectUser(u.id);
+    ratingsCache = null;
     db.prepare('DELETE FROM users WHERE id = ?').run(u.id);
     endSession(c);
     return { ok: true };
@@ -474,18 +475,25 @@ export function buildApi(h) {
   })));
 
   // ================= discover =================
-  const hostCols = `u.id, u.name, u.avatar, u.bio, u.gender, u.city, u.languages, u.last_seen_at, h.online, h.busy, h.audio_rate, h.video_rate, h.accept_audio, h.accept_video, (h.kyc_status = 'verified') AS verified, h.gender_verified,
+  const hostBase = `u.id, u.name, u.avatar, u.bio, u.gender, u.city, u.languages, u.last_seen_at, h.online, h.busy, h.audio_rate, h.video_rate, h.accept_audio, h.accept_video, (h.kyc_status = 'verified') AS verified, h.gender_verified`;
+  const hostCols = `${hostBase},
     (SELECT ROUND(AVG(stars), 1) FROM host_reviews r WHERE r.host_id = u.id) AS rating, (SELECT COUNT(*) FROM host_reviews r WHERE r.host_id = u.id) AS reviews`;
-  const withPresence = (x) => ({ ...x, online: h.hostOnline(x.id) });
+  const withPresence = (x) => ({ ...x, online: x.online ? h.hostOnline(x.id) : 0 });
+
+  // Star averages for the host list, kept in memory: the list is opened far more often than reviews change.
+  let ratingsCache = null;
+  const ratings = () => (ratingsCache ||= new Map(db.prepare('SELECT host_id, ROUND(AVG(stars), 1) AS rating, COUNT(*) AS reviews FROM host_reviews GROUP BY host_id').all().map((x) => [x.host_id, x])));
 
   app.get('/hosts', auth('user', 'admin'), R((c) => {
     const me = c.get('user').id;
     const { lang, q } = c.req.query();
-    let rows = db.prepare(`SELECT ${hostCols} FROM users u JOIN host_profiles h ON h.user_id = u.id
+    let rows = db.prepare(`SELECT ${hostBase} FROM host_profiles h CROSS JOIN users u ON u.id = h.user_id
       WHERE u.role = 'host' AND u.status = 'active' AND h.approved = 1
       AND u.id NOT IN (SELECT blocked_id FROM blocks WHERE blocker_id = ?)
       AND u.id NOT IN (SELECT blocker_id FROM blocks WHERE blocked_id = ?)
-      ORDER BY u.last_seen_at DESC`).all(me, me).map(withPresence);
+      ORDER BY u.last_seen_at DESC`).all(me, me);
+    const stars = ratings();
+    rows = rows.map((x) => withPresence({ ...x, rating: stars.get(x.id)?.rating ?? null, reviews: stars.get(x.id)?.reviews || 0 }));
     if (lang) rows = rows.filter((x) => x.languages.toLowerCase().includes(String(lang).toLowerCase()));
     if (q) rows = rows.filter((x) => x.name.toLowerCase().includes(String(q).toLowerCase()));
     return rows;
@@ -520,6 +528,7 @@ export function buildApi(h) {
     if (call.status !== 'ended' || !call.seconds) throw bad('You can rate a call after you have talked');
     if (f.body && findContact(f.body)) throw bad('Reviews cannot include phone numbers or contact details');
     if (db.prepare('SELECT 1 FROM host_reviews WHERE call_id = ?').get(call.id)) throw bad('You already rated this call');
+    ratingsCache = null;
     db.prepare('INSERT INTO host_reviews (call_id, host_id, user_id, stars, body) VALUES (?,?,?,?,?)').run(call.id, call.host_id, u.id, f.stars, f.body);
     addAlert(h, call.host_id, 'review', `New ${f.stars}★ rating`, f.body ? `"${f.body.slice(0, 80)}"` : `${u.name.split(' ')[0]} rated your call.`, '/host/reviews');
     return { ok: true, ...ratingOf(call.host_id) };
@@ -560,16 +569,23 @@ export function buildApi(h) {
   const memberCard = (x) => ({ id: x.id, name: x.name, avatar: x.avatar, city: x.city, languages: x.languages, created_at: x.created_at, last_seen_at: x.last_seen_at,
     gender: x.gender || null, age: x.birth_date ? yearsOld(x.birth_date) : null,
     online: h.isOnline(x.id) ? 1 : 0, isNew: Date.now() - Date.parse(String(x.created_at).replace(' ', 'T') + 'Z') < 7 * 86_400_000 });
+  let memberTotal = { at: 0, n: 0 };
   app.get('/host/customers', auth('host'), R((c) => {
     const me = c.get('user').id;
     const tab = c.req.query('tab') || 'online';
-    const rows = db.prepare(`SELECT id, name, avatar, city, languages, gender, birth_date, created_at, last_seen_at FROM users u WHERE role = 'user' AND status = 'active'
-      AND id NOT IN (SELECT blocked_id FROM blocks WHERE blocker_id = ?) AND id NOT IN (SELECT blocker_id FROM blocks WHERE blocked_id = ?)
-      ORDER BY ${tab === 'new' ? 'id DESC' : 'last_seen_at DESC'} LIMIT 1000`).all(me, me).map(memberCard);
-    const online = rows.filter((x) => x.online);
-    const fresh7 = rows.filter((x) => x.isNew);
-    const list = tab === 'online' ? online : tab === 'new' ? fresh7 : [...online, ...rows.filter((x) => !x.online)];
-    return { counts: { online: online.length, new: fresh7.length, all: rows.length }, customers: list.slice(0, 300) };
+    const cols = 'id, name, avatar, city, languages, gender, birth_date, created_at, last_seen_at';
+    const member = "role = 'user' AND status = 'active'";
+    const hidden = new Set(db.prepare('SELECT blocked_id AS id FROM blocks WHERE blocker_id = ? UNION SELECT blocker_id FROM blocks WHERE blocked_id = ?').all(me, me).map((x) => x.id));
+    const cards = (rows) => rows.filter((x) => x && !hidden.has(x.id)).map(memberCard);
+    // Only the members of the open tab are read: this is refreshed often, by every host.
+    const online = cards(h.onlineMembers().map((id) => db.prepare(`SELECT ${cols} FROM users WHERE id = ? AND ${member}`).get(id)))
+      .sort((a, b) => String(b.last_seen_at).localeCompare(String(a.last_seen_at)));
+    const weekAgo = new Date(Date.now() - 7 * 86_400_000).toISOString().slice(0, 19).replace('T', ' ');
+    const fresh7 = cards(db.prepare(`SELECT ${cols} FROM users WHERE id >= ? AND ${member} ORDER BY id DESC LIMIT 1000`).all(firstIdSince(db, 'users', weekAgo))).filter((x) => x.isNew);
+    if (Date.now() - memberTotal.at > 60_000) memberTotal = { at: Date.now(), n: db.prepare(`SELECT COUNT(*) n FROM users WHERE ${member}`).get().n };
+    const list = tab === 'online' ? online : tab === 'new' ? fresh7
+      : [...online, ...cards(db.prepare(`SELECT ${cols} FROM users WHERE ${member} ORDER BY last_seen_at DESC LIMIT 1000`).all()).filter((x) => !x.online)];
+    return { counts: { online: online.length, new: fresh7.length, all: Math.max(memberTotal.n - hidden.size, online.length, fresh7.length) }, customers: list.slice(0, 300) };
   }));
   app.get('/host/customers/:id', auth('host'), R((c) => {
     const me = c.get('user').id;
@@ -873,8 +889,8 @@ export function buildApi(h) {
   const leaderboard = (meId) => {
     const wk = weekOf();
     const sql = (ms) => new Date(ms).toISOString().slice(0, 19).replace('T', ' ');
-    const rows = db.prepare(`SELECT u.id, u.name, u.avatar, SUM(t.amount) AS earned FROM transactions t JOIN users u ON u.id = t.user_id
-      WHERE t.kind = 'earning' AND u.role = 'host' AND t.created_at >= ? AND t.created_at < ? GROUP BY u.id ORDER BY earned DESC LIMIT 50`).all(sql(wk.startMs), sql(wk.endMs));
+    const rows = db.prepare(`SELECT u.id, u.name, u.avatar, SUM(t.amount) AS earned FROM transactions t CROSS JOIN users u ON u.id = t.user_id
+      WHERE t.id >= ? AND t.kind = 'earning' AND u.role = 'host' AND t.created_at >= ? AND t.created_at < ? GROUP BY u.id ORDER BY earned DESC LIMIT 50`).all(firstIdSince(db, 'transactions', sql(wk.startMs)), sql(wk.startMs), sql(wk.endMs));
     const mine = rows.findIndex((r) => r.id === meId);
     return { top: rows.slice(0, 10).map((r, i) => ({ rank: i + 1, ...r, me: r.id === meId })), myRank: mine >= 0 ? mine + 1 : null,
       myEarned: mine >= 0 ? rows[mine].earned : 0, weekEndsAt: wk.endMs };
@@ -1042,26 +1058,39 @@ export function buildApi(h) {
   A.use('*', auth('admin'));
   const one = (q, ...a) => db.prepare(q).get(...a);
 
-  A.get('/stats', R(() => ({
+  // The menu badge asks for this one number, so it doesn't need all the totals.
+  A.get('/pending', R(() => ({ verifications: one("SELECT COUNT(*) n FROM host_profiles hp JOIN users u ON u.id = hp.user_id WHERE hp.kyc_status = 'pending'").n })));
+
+  /** Totals for the dashboard. "Today" starts at the first row of the day rather than reading each table from the beginning. */
+  const today = (table, what, extra = '') => one(`SELECT ${what} v FROM ${table} WHERE id >= ? AND date(created_at) = date('now') ${extra}`, firstIdSince(db, table, `${new Date().toISOString().slice(0, 10)} 00:00:00`)).v;
+  let totalsCache = { at: 0, v: null };
+  const totals = () => ({
     users: one("SELECT COUNT(*) n FROM users WHERE role='user'").n,
     hosts: one("SELECT COUNT(*) n FROM users WHERE role='host'").n,
-    pendingHosts: one('SELECT COUNT(*) n FROM host_profiles WHERE approved = 0').n,
-    pendingVerifications: one("SELECT COUNT(*) n FROM host_profiles hp JOIN users u ON u.id = hp.user_id WHERE hp.kyc_status = 'pending'").n,
-    onlineHosts: db.prepare('SELECT user_id FROM host_profiles WHERE online = 1').all().filter((x) => h.hostOnline(x.user_id)).length,
-    liveCalls: h.liveCalls().length,
-    callsToday: one("SELECT COUNT(*) n FROM calls WHERE date(created_at) = date('now')").n,
-    minutesToday: Math.round(one("SELECT COALESCE(SUM(seconds),0) s FROM calls WHERE date(created_at) = date('now')").s / 60),
-    coinsSpentToday: -one("SELECT COALESCE(SUM(amount),0) v FROM transactions WHERE amount < 0 AND kind IN ('call','chat','gift') AND date(created_at) = date('now')").v,
+    callsToday: today('calls', 'COUNT(*)'),
+    minutesToday: Math.round(today('calls', 'COALESCE(SUM(seconds),0)') / 60),
+    coinsSpentToday: -today('transactions', 'COALESCE(SUM(amount),0)', "AND amount < 0 AND kind IN ('call','chat','gift')"),
     coinsSoldTotal: one("SELECT COALESCE(SUM(amount),0) v FROM transactions WHERE kind = 'purchase'").v,
     revenueToday: one("SELECT COALESCE(SUM(amount_paise),0) v FROM payments WHERE status='paid' AND provider IN ('razorpay','bokapg') AND date(paid_at)=date('now')").v / 100,
     revenueTotal: one("SELECT COALESCE(SUM(amount_paise),0) v FROM payments WHERE status='paid' AND provider IN ('razorpay','bokapg')").v / 100,
     openReports: one("SELECT COUNT(*) n FROM reports WHERE status = 'open'").n,
     pendingPayouts: one("SELECT COUNT(*) n FROM payouts WHERE status = 'pending'").n,
-    messagesToday: one("SELECT COUNT(*) n FROM messages WHERE date(created_at) = date('now')").n,
+    messagesToday: today('messages', 'COUNT(*)'),
+  });
+  // ?poll=1: the dashboard refreshing itself. Totals may then be up to 2 minutes old; who is online and live calls are always current.
+  A.get('/stats', R((c) => {
+    if (!c.req.query('poll') || Date.now() - totalsCache.at > 120_000) totalsCache = { at: Date.now(), v: totals() };
+    return { ...totalsCache.v, ...liveStats() };
+  }));
+  const liveStats = () => ({
+    pendingHosts: one('SELECT COUNT(*) n FROM host_profiles WHERE approved = 0').n,
+    pendingVerifications: one("SELECT COUNT(*) n FROM host_profiles hp JOIN users u ON u.id = hp.user_id WHERE hp.kyc_status = 'pending'").n,
+    onlineHosts: db.prepare('SELECT user_id FROM host_profiles WHERE online = 1').all().filter((x) => h.hostOnline(x.user_id)).length,
+    liveCalls: h.liveCalls().length,
     recentCalls: db.prepare(`SELECT c.*, COALESCE(u.name,'Deleted user') user_name, COALESCE(h.name,'Deleted host') host_name FROM calls c
       LEFT JOIN users u ON u.id=c.user_id LEFT JOIN users h ON h.id=c.host_id ORDER BY c.id DESC LIMIT 8`).all(),
     live: h.liveCalls().map((x) => ({ id: x.id, userName: x.user_name, hostName: x.host_name, type: x.type, status: x.status, charged: x.charged })),
-  })));
+  });
 
   A.get('/users', R((c) => {
     const q = `%${c.req.query('q') || ''}%`;
@@ -1087,6 +1116,7 @@ export function buildApi(h) {
     for (const lc of db.prepare('SELECT id FROM live_calls WHERE user_id = ? OR host_id = ?').all(u.id, u.id)) h.endCall(lc.id, 'disconnected');
     h.disconnectUser(u.id);
     if (u.role === 'host') h.broadcast('host:status', { id: u.id, online: 0, busy: 0 });
+    ratingsCache = null;
     db.prepare('DELETE FROM users WHERE id = ?').run(u.id);
     return { ok: true };
   }));
@@ -1326,7 +1356,7 @@ export function buildApi(h) {
   }));
   A.get('/reviews', R(() => db.prepare(`SELECT r.*, COALESCE(u.name, 'Deleted user') user_name, hu.name host_name FROM host_reviews r
     LEFT JOIN users u ON u.id = r.user_id JOIN users hu ON hu.id = r.host_id ORDER BY r.id DESC LIMIT 500`).all()));
-  A.delete('/reviews/:id', R((c) => { db.prepare('DELETE FROM host_reviews WHERE id = ?').run(Number(c.req.param('id'))); return { ok: true }; }));
+  A.delete('/reviews/:id', R((c) => { ratingsCache = null; db.prepare('DELETE FROM host_reviews WHERE id = ?').run(Number(c.req.param('id'))); return { ok: true }; }));
 
   A.post('/hosts/:id/bonus', R(async (c) => {
     const id = Number(c.req.param('id'));

@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api, timeAgo } from '../../lib/api.js';
+import { poll } from '../../lib/poll.js';
 import { useAuth } from '../../lib/auth.jsx';
 import HostTop from '../../components/HostTop.jsx';
 import Avatar from '../../components/Avatar.jsx';
@@ -18,7 +19,7 @@ export default function HostCustomers() {
     let dead = false;
     const load = () => api(`/host/customers?tab=${tab}`).then((d) => !dead && setData(d)).catch(() => {});
     load();
-    const t = setInterval(load, 30_000);
+    const stop = poll(load, tab === 'online' ? 60_000 : 300_000); // the socket events below keep it live in between
     // live presence: someone comes online / goes offline
     const on = (c) => setData((d) => {
       if (!d) return d;
@@ -32,7 +33,7 @@ export default function HostCustomers() {
       counts: { ...d.counts, online: Math.max(0, d.counts.online - 1) },
     }));
     socket?.on('customer:online', on); socket?.on('customer:offline', off);
-    return () => { dead = true; clearInterval(t); socket?.off('customer:online', on); socket?.off('customer:offline', off); };
+    return () => { dead = true; stop(); socket?.off('customer:online', on); socket?.off('customer:offline', off); };
   }, [tab, socket]);
 
   return (

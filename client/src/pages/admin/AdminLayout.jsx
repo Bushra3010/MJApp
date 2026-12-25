@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
 import { api } from '../../lib/api.js';
+import { poll } from '../../lib/poll.js';
 import { useAuth } from '../../lib/auth.jsx';
 import Icon from '../../components/Icon.jsx';
 
@@ -13,12 +14,12 @@ export default function AdminLayout() {
   // live count of verification requests waiting, shown as a badge in the menu
   const [waiting, setWaiting] = useState(0);
   useEffect(() => {
-    const load = () => api('/admin/stats').then((s) => setWaiting(s.pendingVerifications || 0)).catch(() => {});
+    const load = () => api('/admin/pending').then((s) => setWaiting(s.verifications || 0)).catch(() => {});
     load();
-    const t = setInterval(load, 30_000);
+    const stop = poll(load, 120_000);
     socket?.on('admin:verification', load);
     window.addEventListener('mj:verification', load);
-    return () => { clearInterval(t); socket?.off('admin:verification', load); window.removeEventListener('mj:verification', load); };
+    return () => { stop(); socket?.off('admin:verification', load); window.removeEventListener('mj:verification', load); };
   }, [socket]);
   const badge = (to) => (to === '/admin/verification' && waiting > 0 ? <span className="badge nav-badge">{waiting}</span> : null);
   return (

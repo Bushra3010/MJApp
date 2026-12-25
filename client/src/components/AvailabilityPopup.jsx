@@ -25,7 +25,7 @@ export default function AvailabilityPopup() {
   const startCall = useStartCall();
   const { rechargeOpen } = useRecharge();
   const nav = useNavigate();
-  const hosts = useHosts('', 45_000);
+  const hosts = useHosts('', 180_000);
   const [shown, setShown] = useState(null);
   const hostsRef = useRef(hosts); hostsRef.current = hosts;
   const busyRef = useRef(false); busyRef.current = call.phase !== 'idle' || rechargeOpen;

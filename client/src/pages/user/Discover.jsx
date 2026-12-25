@@ -37,7 +37,7 @@ export function HostTile({ h, i = 0, onCall }) {
 export default function Discover() {
   const [lang, setLang] = useState('All');
   const [onlyOnline, setOnlyOnline] = useState(false);
-  const hosts = useHosts(lang === 'All' ? '' : `?lang=${encodeURIComponent(lang)}`, 60_000);
+  const hosts = useHosts(lang === 'All' ? '' : `?lang=${encodeURIComponent(lang)}`, 180_000);
   const { user } = useAuth();
   const call = useStartCall();
 

@@ -1,6 +1,8 @@
 // Host programme: weekly levels & call-rate tiers, online time, alerts, referrals, earnings breakdown.
 // Weeks run Monday 00:00 → Sunday 23:59 India time (IST, UTC+5:30).
 
+import { firstIdSince } from './db.js';
+
 const IST_MS = 330 * 60_000;
 
 /**
@@ -50,7 +52,8 @@ export function earningsBetween(db, hostId, startMs, endMs) {
       COALESCE(SUM(CASE WHEN ref LIKE 'call:%' THEN amount END), 0) AS call,
       COALESCE(SUM(CASE WHEN ref NOT LIKE 'call:%' AND note LIKE 'Gift%' THEN amount END), 0) AS gift,
       COALESCE(SUM(CASE WHEN ref NOT LIKE 'call:%' AND note NOT LIKE 'Gift%' THEN amount END), 0) AS other
-    FROM transactions WHERE user_id = ? AND kind = 'earning' AND created_at >= ? AND created_at < ?`).get(hostId, sqlTime(startMs), sqlTime(endMs));
+    FROM transactions WHERE user_id = ? AND id >= ? AND kind = 'earning' AND created_at >= ? AND created_at < ?`)
+    .get(hostId, firstIdSince(db, 'transactions', sqlTime(startMs)), sqlTime(startMs), sqlTime(endMs));
   return { call: rows.call, gift: rows.gift, other: rows.other, total: rows.call + rows.gift + rows.other };
 }
 

@@ -12,7 +12,7 @@ import Coins from '../../components/Coins.jsx';
 /** Random match: shuffles through who is online, then calls one person who is free right now. */
 export default function Match() {
   const { user } = useAuth();
-  const hosts = useHosts('', 30_000);
+  const hosts = useHosts('', 180_000);
   const call = useStartCall();
   const toast = useToast();
   const [params, setParams] = useSearchParams();

@@ -1,17 +1,21 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, mmss, timeAgo } from '../../lib/api.js';
+import { poll } from '../../lib/poll.js';
 import { useAuth } from '../../lib/auth.jsx';
 
 export default function AdminDashboard() {
   const [s, setS] = useState(null);
   const { socket } = useAuth();
   useEffect(() => {
-    const load = () => api('/admin/stats').then(setS);
-    load();
-    const t = setInterval(load, 10000);
-    socket?.on('host:status', load);
-    return () => { clearInterval(t); socket?.off('host:status', load); };
+    api('/admin/stats').then(setS);
+    const refresh = () => api('/admin/stats?poll=1').then(setS).catch(() => {});
+    const stop = poll(refresh, 30_000);
+    // hosts coming and going: refresh at most once every 10 seconds
+    let t = null;
+    const soon = () => { if (!t && !document.hidden) t = setTimeout(() => { t = null; refresh(); }, 10_000); };
+    socket?.on('host:status', soon);
+    return () => { stop(); clearTimeout(t); socket?.off('host:status', soon); };
   }, [socket]);
   if (!s) return <div className="spinner" />;
   const k = [

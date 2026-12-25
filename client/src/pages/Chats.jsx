@@ -9,7 +9,7 @@ import { useHosts, isFree } from '../lib/hosts.js';
 import { useStartCall } from '../lib/recharge.jsx';
 
 function OnlineNow() {
-  const hosts = useHosts('', 60_000);
+  const hosts = useHosts('', 180_000);
   const call = useStartCall();
   const free = (hosts || []).filter((h) => isFree(h, 'video'));
   return (<>
