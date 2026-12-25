@@ -26,6 +26,13 @@ export class Hub extends DurableObject {
       for (const r of this.db.prepare('SELECT user_id FROM host_profiles').all()) ensureLevel(this, r.user_id);
       this.db.prepare("INSERT INTO meta (key, value) VALUES ('levels_v2_applied', '1')").run();
     }
+    // once: payments whose confirmation was missed (server down, app closed) are checked again on their own
+    if (!this.db.prepare("SELECT 1 FROM meta WHERE key = 'bokapg_recheck_v1'").get()) {
+      const open = this.db.prepare("SELECT id FROM payments WHERE provider = 'bokapg' AND status = 'created' AND created_at > datetime('now', '-7 days')").all();
+      open.forEach((p, i) => this.db.prepare("INSERT OR IGNORE INTO timers (key, due_ms, kind, ref) VALUES (?, ?, 'bokapg', ?)").run(`bokapg:${p.id}`, Date.now() + 5000 + i * 1000, p.id));
+      this.db.prepare("INSERT INTO meta (key, value) VALUES ('bokapg_recheck_v1', '1')").run();
+      if (open.length) this.scheduleAlarm();
+    }
     this.minuteMs = Number(env.BILLING_PERIOD_MS || 60_000);
     this.rl = new Map();
     this.api = buildApi(this);
@@ -566,6 +573,19 @@ export class Hub extends DurableObject {
 
   liveCalls() { return this.db.prepare('SELECT * FROM live_calls').all(); }
 
+  /**
+   * Check an unconfirmed BokaPG payment again later, without needing the member to come back: often in the first
+   * hour, then hourly for a day, then every 6 hours for a week.
+   */
+  recheckPaymentLater(id) {
+    const p = this.db.prepare("SELECT status, (julianday('now') - julianday(created_at)) * 1440 AS age FROM payments WHERE id = ?").get(id);
+    if (!p || p.status !== 'created' || p.age > 7 * 1440) return;
+    const minutes = p.age < 10 ? 1 : p.age < 60 ? 5 : p.age < 1440 ? 60 : 360;
+    this.db.prepare("INSERT INTO timers (key, due_ms, kind, ref) VALUES (?, ?, 'bokapg', ?) ON CONFLICT(key) DO UPDATE SET due_ms = excluded.due_ms")
+      .run(`bokapg:${id}`, Date.now() + minutes * (Number(this.env.PAYMENT_RECHECK_MS) || 60_000), id);
+    this.scheduleAlarm();
+  }
+
   // ---------- alarms: ring timeouts, per-minute billing, offline grace ----------
   scheduleAlarm() {
     const next = this.db.prepare(`SELECT MIN(t) AS t FROM (
@@ -584,8 +604,10 @@ export class Hub extends DurableObject {
       this.db.prepare('UPDATE live_calls SET next_charge_ms = next_charge_ms + ? WHERE id = ?').run(this.minuteMs, c.id);
       this.chargeMinute(c.id);
     }
+    const payments = [];
     for (const t of this.db.prepare('SELECT * FROM timers WHERE due_ms <= ?').all(now)) {
       this.db.prepare('DELETE FROM timers WHERE key = ?').run(t.key);
+      if (t.kind === 'bokapg') { payments.push(t.ref); this.recheckPaymentLater(t.ref); }
       if (t.kind === 'offline' && !this.isOnline(t.ref)) {
         for (const c of this.db.prepare('SELECT id FROM live_calls WHERE user_id = ? OR host_id = ?').all(t.ref, t.ref)) this.endCall(c.id, 'disconnected');
         const u = this.db.prepare('SELECT role FROM users WHERE id = ?').get(t.ref);
@@ -599,6 +621,8 @@ export class Hub extends DurableObject {
       }
     }
     this.scheduleAlarm();
+    // not awaited: calls are billed by this alarm and must not wait for BokaPG
+    if (payments.length) this.ctx.waitUntil(Promise.all(payments.map((id) => this.settlePayment(id).catch((e) => console.error('BokaPG recheck failed', id, e)))));
   }
 }
 

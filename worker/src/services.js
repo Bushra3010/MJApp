@@ -34,9 +34,10 @@ async function bokapgPost(env, path, payload) {
     method: 'POST',
     headers: { 'content-type': 'application/json', accept: 'application/json', authorization: `Bearer ${env.BOKAPG_API_TOKEN}` },
     body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(15_000),
   });
   const data = await res.json().catch(() => null);
-  return { ok: res.ok, data };
+  return { ok: res.ok, status: res.status, data };
 }
 
 /** Creates a BokaPG transaction. Returns { txnId, paymentLink }. */
@@ -91,7 +92,10 @@ export async function bokapgStatus(env, txnId) {
   let r;
   try { r = await bokapgPost(env, '/check-payment-status', { txn_id: txnId }); } catch { return { state: 'pending', reason: 'request failed' }; }
   const t = r.data?.data?.transaction;
-  if (!r.ok || r.data?.success !== true || !t || typeof t !== 'object') return { state: 'pending', reason: 'bad response' };
+  if (!r.ok || r.data?.success !== true || !t || typeof t !== 'object') {
+    const said = typeof r.data === 'string' ? r.data : r.data?.message;
+    return { state: 'pending', reason: `BokaPG answered ${r.status}${said ? `: ${String(said).slice(0, 120)}` : ''}` };
+  }
   const echoed = t.txn_id ?? t.txnId;
   if (echoed !== undefined && echoed !== null && String(echoed) !== String(txnId)) return { state: 'pending', reason: 'transaction mismatch' };
   const status = String(t.status || '').toLowerCase();

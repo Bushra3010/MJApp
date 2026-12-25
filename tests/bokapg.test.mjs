@@ -40,6 +40,7 @@ const mock = http.createServer((req, res) => {
 const vars = {
   JWT_SECRET: 'test-secret-0123456789abcdef0123456789abcdef', ADMIN_EMAILS: 'boss@test.io', DISABLE_RATE_LIMIT: 'true', TRUST_APP_HEADER: 'true',
   BOKAPG_API_TOKEN: TOKEN, BOKAPG_API_BASE: 'http://localhost:4557/api',
+  PAYMENT_RECHECK_MS: '1500',
   // Razorpay keys are also set: BokaPG must still be the one used.
   RAZORPAY_KEY_ID: 'rzp_test_dummy', RAZORPAY_KEY_SECRET: 'secret_dummy',
 };
@@ -128,6 +129,30 @@ try {
   assert.ok(lastCreate.body.user_email && lastCreate.body.user_mobile, 'email and mobile always sent');
   txns.get(o5.orderId.slice(3)).status = 'completed';
   assert.equal(await coinsOf(U2.token), u2Start + 2 * pack.coins + o5.coins); ok('own-amount top-up credits coins at the admin rate');
+
+  // Missed webhook and the member never comes back: the server finds the payment by itself.
+  const U3 = await signup();
+  const u3Start = (await req('/me', { token: U3.token })).body.coins;
+  const o6 = (await req('/wallet/order', { method: 'POST', body: { packId: pack.id }, token: U3.token })).body;
+  await sleep(2500);
+  assert.equal((await req('/me', { token: U3.token })).body.coins, u3Start);
+  txns.get(o6.orderId.slice(3)).status = 'completed';
+  let got = u3Start; for (let i = 0; i < 20 && got === u3Start; i++) { await sleep(500); got = (await req('/me', { token: U3.token })).body.coins; }
+  assert.equal(got, u3Start + pack.coins); await sleep(3500);
+  assert.equal((await req('/me', { token: U3.token })).body.coins, u3Start + pack.coins); ok('a paid order nobody came back for is credited by the server, once');
+
+  // Admin asks again and sees why a payment is still open.
+  const adm = async (p, o = {}) => { const r = await fetch(base + '/api' + p, { method: o.method || 'GET', headers: { 'content-type': 'application/json', 'x-mj-app': 'admin', ...(o.token && { authorization: `Bearer ${o.token}` }) }, body: o.body && JSON.stringify(o.body) }); return { status: r.status, body: await r.json().catch(() => ({})) }; };
+  const boss = (await adm('/auth/register', { method: 'POST', body: { name: 'Boss', email: 'boss@test.io', password: 'secret123', birthDate: '1990-01-01', acceptTerms: true } })).body;
+  const o7 = (await req('/wallet/order', { method: 'POST', body: { packId: pack.id }, token: U3.token })).body;
+  const row = (await adm('/admin/payments', { token: boss.token })).body.find((x) => x.order_id === o7.orderId);
+  txns.get(o7.orderId.slice(3)).status = 'completed'; const amt = txns.get(o7.orderId.slice(3)).amount; txns.get(o7.orderId.slice(3)).amount = amt + 1;
+  let rc = (await adm(`/admin/payments/${row.id}/recheck`, { method: 'POST', token: boss.token })).body;
+  assert.equal(rc.status, 'created'); assert.match(rc.reason, /the order was/);
+  txns.get(o7.orderId.slice(3)).amount = amt;
+  rc = (await adm(`/admin/payments/${row.id}/recheck`, { method: 'POST', token: boss.token })).body;
+  assert.equal(rc.status, 'paid'); assert.equal((await req('/me', { token: U3.token })).body.coins, u3Start + 2 * pack.coins);
+  assert.equal((await req(`/admin/payments/${row.id}/recheck`, { method: 'POST', token: U3.token })).status >= 401, true); ok('admin can re-check a payment and sees the reason when it is not paid');
 
   console.log('\nALL PASSED');
 } catch (e) {

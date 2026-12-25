@@ -722,15 +722,17 @@ export function buildApi(h) {
     if (st.state === 'paid') {
       if (st.amountPaise !== p.amount_paise) {
         console.error('BokaPG amount mismatch', p.order_id, st.amountPaise, p.amount_paise);
-        return { status: 'created' };
+        return { status: 'created', reason: `BokaPG reports ₹${st.amountPaise / 100}, the order was ₹${p.amount_paise / 100}` };
       }
       const out = fulfil(p.order_id, `bokapg:${txnId}`);
       if (out?.coins !== undefined) h.emitTo(p.user_id, 'wallet:balance', { coins: out.coins });
       return { status: 'paid' };
     }
     // A "timeout" can still turn into a late payment, so the row stays open; the app just stops waiting.
-    return { status: st.state === 'failed' ? 'failed' : 'created' };
+    console.log('BokaPG not paid', p.order_id, st.reason);
+    return { status: st.state === 'failed' ? 'failed' : 'created', reason: st.reason };
   };
+  h.settlePayment = (id) => settleBokapg(db.prepare('SELECT * FROM payments WHERE id = ?').get(id));
   const pendingBokapg = (userId) => db.prepare(`SELECT * FROM payments WHERE user_id = ? AND provider = 'bokapg' AND status = 'created'
     AND created_at > datetime('now', '-1 day') ORDER BY id DESC LIMIT 3`).all(userId);
 
@@ -786,6 +788,7 @@ export function buildApi(h) {
       });
       const orderId = `bk_${txnId}`;
       db.prepare("INSERT INTO payments (user_id, pack_id, coins, amount_paise, provider, order_id) VALUES (?,?,?,?, 'bokapg', ?)").run(u.id, pack.id, pack.coins, pack.price * 100, orderId);
+      h.recheckPaymentLater(db.prepare('SELECT id FROM payments WHERE order_id = ?').get(orderId).id);
       return { mode: 'bokapg', orderId, paymentLink, upiUrl, amount: pack.price * 100, coins: pack.coins };
     }
     if (!razorpayEnabled(env)) {
@@ -1274,6 +1277,13 @@ export function buildApi(h) {
   A.get('/calls', R(() => db.prepare(`SELECT c.*, COALESCE(u.name,'Deleted user') user_name, COALESCE(h.name,'Deleted host') host_name FROM calls c
     LEFT JOIN users u ON u.id=c.user_id LEFT JOIN users h ON h.id=c.host_id ORDER BY c.id DESC LIMIT 500`).all()));
   A.get('/transactions', R(() => db.prepare('SELECT t.*, u.name, u.role FROM transactions t JOIN users u ON u.id = t.user_id ORDER BY t.id DESC LIMIT 500').all()));
+  // Ask BokaPG again about one payment: adds the coins if it was paid, otherwise says why not.
+  A.post('/payments/:id/recheck', R(async (c) => {
+    const p = db.prepare('SELECT * FROM payments WHERE id = ?').get(Number(c.req.param('id')));
+    if (!p) throw bad('Payment not found', 404);
+    if (p.provider !== 'bokapg') throw bad('Only BokaPG payments can be checked again');
+    return settleBokapg(p);
+  }));
   A.get('/payments', R(() => db.prepare(`SELECT p.*, COALESCE(u.name, 'Deleted user') name, u.email FROM payments p LEFT JOIN users u ON u.id = p.user_id ORDER BY p.id DESC LIMIT 500`).all()));
 
   A.get('/reports', R(() => db.prepare(`SELECT r.*, a.name reporter_name, a.role reporter_role, b.name target_name, b.role target_role, b.status target_status
